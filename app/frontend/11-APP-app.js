@@ -545,6 +545,7 @@ function operon() {
       waGroups: [],             // wa_groups from Supabase (Story 8)
       waWeeklyStats: [],        // vw_wa_mentee_weekly_stats (WA Intelligence)
       waAlertas: [],            // vw_alertas_command_center (Story 6)
+      seguidoresByMenteeId: {}, // vw_mentorados_seguidores_latest indexado por mentorado_id (CRON Apify semanal)
       agentMetrics: [],         // vw_agent_metrics (ORCH-07)
       _menteeWaActivity: [],    // vw_wa_mentee_activity for selected mentorado
       // WA DM v2 (S9-B)
@@ -887,8 +888,10 @@ function operon() {
       }).length;
       // Calculate pending tasks from board (god_tasks)
       const tarefasPendentes = this.data.tasks.filter(t => t.status === 'pendente' || t.status === 'em_andamento').length;
-      // WhatsApp pending messages — read from pendencias list (single source of truth, always in sync)
-      const msgsPendentes = this.data.pendencias.length;
+      // WhatsApp pending: card "Reforços pendentes" conta SÓ team→mentee (alinhado com a seção "Reforço & Compromissos").
+      // Aguardando resposta (mentee→equipe) é contado separado e renderizado na própria seção.
+      const msgsPendentes = (this.data.pendencias || []).filter(p => p.direcao === 'team_to_mentee').length;
+      const msgsAguardando = (this.data.aguardandoResposta || []).length;
       const mentoradosCriticos = this.data.mentees.filter(m => (m.horas_sem_resposta_equipe || 0) > 24).length;
       return {
         totalMentorados,
@@ -900,6 +903,7 @@ function operon() {
         semContrato,
         pgtoAtrasado,
         msgsPendentes,
+        msgsAguardando,
         mentoradosCriticos,
         paEmExecucao: this.data.paPlanos.filter(p => p.status_geral === 'em_andamento').length,
         paParados: this.data.paPlanos.filter(p => p.status_geral === 'em_andamento' && (p.dias_sem_update || 0) > 14).length,
@@ -920,9 +924,12 @@ function operon() {
     },
 
     // Pendencias: sorted by priority
+    // Card "Reforço & Compromissos" é EXCLUSIVAMENTE team→mentee.
+    // Itens mentee→team da view vivem na seção "Aguardando Resposta" (fonte raw separada).
+    // Sem este filtro, mensagens de mentee aparecem duplicadas em ambas as seções.
     get pendenciasList() {
       const prioOrder = { critico: 0, alto: 1, medio: 2, baixo: 3 };
-      let list = [...this.data.pendencias];
+      let list = (this.data.pendencias || []).filter(p => p.direcao === 'team_to_mentee');
       // Filtrar por consultor se filtro ativo
       const consultor = this.ui.filters?.carteira;
       if (consultor) {
@@ -2465,7 +2472,8 @@ function operon() {
     startDataRefresh() {
       if (this._refreshInterval) clearInterval(this._refreshInterval);
       this._refreshInterval = setInterval(() => {
-        this.loadDashboard();
+        // Refresh silencioso — não pisca skeleton. Mantém estado/scroll/filtros do usuário.
+        this.loadDashboard({ silent: true });
       }, this._refreshIntervalMs);
     },
 
@@ -2882,12 +2890,14 @@ function operon() {
       }
     },
 
-    async loadDashboard() {
-      this.ui.loading = true;
+    async loadDashboard({ silent = false } = {}) {
+      // Auto-refresh em background NÃO seta loading=true pra não piscar a tela.
+      // Só o load inicial e o botão "Atualizar" mostram skeleton.
+      if (!silent) this.ui.loading = true;
       sb = await initSupabase();
       if (sb) {
         try {
-          const [mentees, cohort, pendencias, aguardandoRaw, paPipeline, waWeekly, waAlertas] = await Promise.all([
+          const [mentees, cohort, pendencias, aguardandoRaw, paPipeline, waWeekly, waAlertas, seguidores] = await Promise.all([
             sb.from('vw_god_overview').select('*'),
             sb.from('vw_god_cohort').select('*'),
             sb.from('vw_god_pendencias').select('*').order('created_at', { ascending: true }),
@@ -2903,6 +2913,10 @@ function operon() {
             sb.from('vw_pa_pipeline').select('*'),
             sb.from('vw_wa_mentee_weekly_stats').select('*'),
             sb.from('vw_alertas_command_center').select('*'),
+            // Seguidores Instagram (snapshot semanal via CRON Apify n8n).
+            // View calcula delta vs snapshot anterior. View nova ainda pode não existir
+            // antes da migration ser aplicada — daí o try/catch downstream.
+            sb.from('vw_mentorados_seguidores_latest').select('*'),
           ]);
           // Load calls in background (non-blocking)
           const calls = await sb.from('calls_mentoria')
@@ -2920,6 +2934,19 @@ function operon() {
           if (waWeekly.data) this.data.waWeeklyStats = waWeekly.data;
           if (waAlertas.error) console.error('[Spalla] WA Alertas query error:', waAlertas.error?.message);
           if (waAlertas.data) this.data.waAlertas = waAlertas.data;
+          // Seguidores: indexa por mentorado_id pra lookup O(1) nos cards.
+          // Erro 42P01 (view não existe) é silencioso — antes da migration o frontend
+          // só cai no fallback do array hardcoded em INSTAGRAM_PROFILES.
+          if (seguidores.error) {
+            if (seguidores.error.code !== '42P01') {
+              console.error('[Spalla] Seguidores query error:', seguidores.error.message);
+            }
+            this.data.seguidoresByMenteeId = {};
+          } else if (seguidores.data) {
+            this.data.seguidoresByMenteeId = Object.fromEntries(
+              seguidores.data.filter(r => r.mentorado_id != null).map(r => [r.mentorado_id, r])
+            );
+          }
           // Load lightweight fases + acoes for sentinel calculations
           const [paFasesRes, paAcoesRes] = await Promise.all([
             sb.from('pa_fases').select('id, plano_id, titulo, tipo, status, ordem, origem'),
@@ -3062,8 +3089,9 @@ function operon() {
       this.ui.loading = false;
       // F2.5 — rebuild notifications after dashboard data loads
       this._buildNotifications();
-      // Auto-refresh disabled — only WhatsApp polling active
-      // if (this.supabaseConnected) this.startDataRefresh();
+      // Auto-refresh: religado com modo silent pra resolver dado-fantasma (Lauanne respondida ainda aparece).
+      // Intervalo via _refreshIntervalMs (60s default).
+      if (this.supabaseConnected && !this._refreshInterval) this.startDataRefresh();
     },
 
     // === ALERTS BAR (Wave 1 F1.1) ===
@@ -13869,8 +13897,24 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       return this.igPhoto(m?.instagram || call.mentorado);
     },
 
-    igFollowers(handle) {
-      return getFollowers(handle);
+    // Seguidores: aceita mentee inteiro OU handle string (back-compat).
+    // Prefere lookup por mentorado_id no banco (CRON Apify); cai no array hardcoded
+    // se o mentee ainda não foi coletado pelo CRON.
+    igFollowers(menteeOrHandle) {
+      if (menteeOrHandle && typeof menteeOrHandle === 'object' && menteeOrHandle.id != null) {
+        const row = (this.data.seguidoresByMenteeId || {})[menteeOrHandle.id];
+        if (row && row.followers_atual != null) return formatFollowers(row.followers_atual);
+        return getFollowers(menteeOrHandle.instagram);
+      }
+      return getFollowers(menteeOrHandle);
+    },
+
+    // Delta semanal: { text, percent, color } ou null. Só funciona com mentee object.
+    igFollowersDelta(mentee) {
+      if (!mentee || mentee.id == null) return null;
+      const row = (this.data.seguidoresByMenteeId || {})[mentee.id];
+      if (!row) return null;
+      return formatFollowersDelta(row.delta_followers, row.delta_percent);
     },
 
     igProfile(handle) {
