@@ -30,12 +30,12 @@ DECLARE
   -- Patterns devem permanecer SINCRONIZADOS com o node "Classificar e
   -- Enriquecer Completo" do v34 (campo jsCode, blocos A e regexes da
   -- classificacao.indicadores).
-  re_planejou_acao  TEXT := '\b(vou fazer|vou gravar|vou começar|vou terminar|vou finalizar|pretendo|planejo|essa semana|hoje eu|amanhã eu|próximo passo|vou enviar|vou postar|vou criar|vou mandar|te mando|posso mandar|posso enviar|fica de|combinad[oa])\b';
-  re_pediu_material TEXT := '\b(pode enviar|tem o material|cadê o link|onde está|preciso do|link do|me manda)\b';
-  re_pediu_call     TEXT := '\b(marcar call|agenda call|reunião|vamos conversar|podemos conversar)\b';
-  re_dificuldade    TEXT := '\b(não consigo|nao consigo|empacad|travad|dificuldade|não sei como|nao sei como|complicado|dúvida sobre|duvida sobre|preciso de ajuda|me ajuda|socorro|difícil)\b';
-  re_travamento     TEXT := '\b(travado|parado|empacado|não sai do lugar|nao sai do lugar|estagnado)\b';
-  re_pergunta_keys  TEXT := '\b(pode|consegue|tem como|onde|como|qual|quando|quem|por que|porque|explicar)\b';
+  re_planejou_acao  TEXT := '\y(vou fazer|vou gravar|vou começar|vou terminar|vou finalizar|pretendo|planejo|essa semana|hoje eu|amanhã eu|próximo passo|vou enviar|vou postar|vou criar|vou mandar|te mando|posso mandar|posso enviar|fica de|combinad[oa])\y';
+  re_pediu_material TEXT := '\y(pode enviar|tem o material|cadê o link|onde está|preciso do|link do|me manda)\y';
+  re_pediu_call     TEXT := '\y(marcar call|agenda call|reunião|vamos conversar|podemos conversar)\y';
+  re_dificuldade    TEXT := '\y(não consigo|nao consigo|empacad|travad|dificuldade|não sei como|nao sei como|complicado|dúvida sobre|duvida sobre|preciso de ajuda|me ajuda|socorro|difícil)\y';
+  re_travamento     TEXT := '\y(travado|parado|empacado|não sai do lugar|nao sai do lugar|estagnado)\y';
+  re_pergunta_keys  TEXT := '\y(pode|consegue|tem como|onde|como|qual|quando|quem|por que|porque|explicar)\y';
 BEGIN
   RETURN QUERY
   WITH atualizadas AS (
