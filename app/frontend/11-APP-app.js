@@ -16,6 +16,32 @@ const CONFIG = {
   ITEMS_PER_PAGE: 50,
 };
 
+const SPALLA_TIME_ZONE = 'America/Sao_Paulo';
+
+function parseSpallaDateTime(dateLike, fallbackTime = '12:00:00') {
+  if (!dateLike) return null;
+  const raw = String(dateLike);
+  const dt = new Date(raw.includes('T') ? raw : `${raw}T${fallbackTime}-03:00`);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+
+function formatSpallaDate(dateLike, locale = 'pt-BR') {
+  const dt = parseSpallaDateTime(dateLike);
+  return dt ? dt.toLocaleDateString(locale, { timeZone: SPALLA_TIME_ZONE }) : '';
+}
+
+function formatSpallaDateKey(dateLike) {
+  const dt = parseSpallaDateTime(dateLike);
+  return dt ? dt.toLocaleDateString('en-CA', { timeZone: SPALLA_TIME_ZONE }) : '';
+}
+
+function formatSpallaTime(dateLike) {
+  const raw = String(dateLike || '');
+  if (!raw.includes('T')) return '';
+  const dt = parseSpallaDateTime(raw);
+  return dt ? dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: SPALLA_TIME_ZONE }) : '';
+}
+
 // ===== TEAM MEMBERS =====
 // Note: Full member data (emails) stored in Supabase. Only identifiers kept here.
 const TEAM_MEMBERS = [
@@ -3075,9 +3101,7 @@ function operon() {
               // substring naive (chars 11-16) mostra a hora UTC, não BRT — 16h BRT
               // virava 19:00 na tela. Sempre converter via toLocaleTimeString com
               // timeZone:America/Sao_Paulo. Mesmo padrão usado no _supabaseCalls render.
-              horario_call: c.data_call && c.data_call.includes('T')
-                ? new Date(c.data_call).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
-                : null,
+              horario_call: formatSpallaTime(c.data_call) || null,
               link_plano_acao: c.link_plano_acao || null,
               link_youtube: c.link_youtube || null,
               transcript_completo: c.transcript_completo || null,
@@ -3367,7 +3391,7 @@ function operon() {
           ['--- CALLS ---'],
           ['Data', 'Tipo', 'Duração (min)', 'Status'],
           ...calls.map(c => [
-            c.data_call ? new Date(c.data_call).toLocaleDateString('pt-BR') : '',
+            formatSpallaDate(c.data_call),
             c.tipo_call || '',
             c.duracao || c.duracao_minutos || '',
             c.status_call || '',
@@ -14540,7 +14564,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           // (>21h) caem no dia seguinte UTC, mostrando a data errada. Sempre
           // formatar pelo fuso BRT.
           call_id: c.call_id, mentorado: c.mentorado_nome, mentorado_id: c.mentorado_id,
-          data: c.data_call ? new Date(c.data_call).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : '',
+          data: formatSpallaDateKey(c.data_call),
           tipo: c.tipo_call || 'acompanhamento', duracao: c.duracao_minutos || 0,
           horario: c.horario_call || null, status_call: c.status_call || null,
           topic: c.zoom_topic || '', resumo: c.resumo || null,
@@ -14932,7 +14956,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           .order('data_call', { ascending: true });
 
         // Also fetch future calls (data_call >= today) that may not have status set
-        const today = new Date().toISOString().substring(0, 10);
+        const today = `${formatSpallaDateKey(new Date())}T00:00:00-03:00`;
         const { data: futuras, error: err2 } = await sb
           .from('calls_mentoria')
           .select('*')
@@ -14951,22 +14975,20 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           seen.add(c.id);
           // Only include calls that haven't happened yet
           if (c.status_call === 'realizada') return false;
-          const raw = String(c.data_call);
-          const dt = raw.includes('T') ? new Date(c.data_call) : new Date(raw + 'T23:59:59');
+          const dt = parseSpallaDateTime(c.data_call, '23:59:59');
           return dt >= now;
         });
 
         this.data.scheduledCalls = calls.map(c => {
           const raw = String(c.data_call);
-          const dataCall = raw.includes('T') ? new Date(c.data_call) : new Date(raw + 'T12:00:00');
           const mentee = this.data.mentees?.find(m => m.id === c.mentorado_id);
 
           return {
             id: c.id,
             mentorado: mentee?.nome || '',
             mentorado_id: c.mentorado_id,
-            data: dataCall.toLocaleDateString('pt-BR'),
-            horario: raw.includes('T') ? dataCall.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
+            data: formatSpallaDate(c.data_call),
+            horario: raw.includes('T') ? formatSpallaTime(c.data_call) : '',
             tipo: c.tipo || 'acompanhamento',
             duracao: c.duracao_minutos || 60,
             status: c.status_call || 'agendada',
