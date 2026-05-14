@@ -4622,6 +4622,9 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                 attendees=body.get('attendees', []),
                 location=body.get('location', '')
             )
+            if isinstance(result, dict) and result.get('error'):
+                self._send_json(result, 500)
+                return
             self._send_json(result)
         except Exception as e:
             self._send_json({'error': str(e)}, 500)

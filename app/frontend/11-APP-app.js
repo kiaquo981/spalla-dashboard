@@ -42,6 +42,10 @@ function formatSpallaTime(dateLike) {
   return dt ? dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: SPALLA_TIME_ZONE }) : '';
 }
 
+function formatSpallaIsoWithOffset(dt) {
+  return `${formatSpallaDateKey(dt)}T${formatSpallaTime(dt)}:00-03:00`;
+}
+
 // ===== TEAM MEMBERS =====
 // Note: Full member data (emails) stored in Supabase. Only identifiers kept here.
 const TEAM_MEMBERS = [
@@ -14566,7 +14570,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           call_id: c.call_id, mentorado: c.mentorado_nome, mentorado_id: c.mentorado_id,
           data: formatSpallaDateKey(c.data_call),
           tipo: c.tipo_call || 'acompanhamento', duracao: c.duracao_minutos || 0,
-          horario: c.horario_call || null, status_call: c.status_call || null,
+          horario: formatSpallaTime(c.data_call) || c.horario_call || null, status_call: c.status_call || null,
           topic: c.zoom_topic || '', resumo: c.resumo || null,
           gravacao: c.link_gravacao || null,
           transcricao: c.link_transcricao || null,
@@ -14708,7 +14712,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       // Check for Google Calendar conflicts before proceeding
       this.ui.gcalConflict = null;
       if (f.data && f.horario && this.data.gcalEvents?.length) {
-        const slotStart = new Date(`${f.data}T${f.horario}:00`).getTime();
+        const slotStart = parseSpallaDateTime(`${f.data}T${f.horario}:00-03:00`).getTime();
         const margin = 30 * 60000; // ±30 minutes
         const conflict = this.data.gcalEvents.find(e => {
           const eStart = new Date(e.start).getTime();
@@ -14729,13 +14733,6 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           const found = this.data.mentees?.find(m => m.nome === f.mentorado);
           menteeId = found?.id || null;
         }
-
-        // Construct datetime from data + horario
-        // f.data comes from HTML input type="date" in format YYYY-MM-DD
-        // Zoom/Calendar expect ISO format. Create date as local, then convert properly
-        const d = new Date(`${f.data}T${f.horario}:00`);
-        const dataCall = d.toISOString();
-
         // Build title consistent with user naming: "[Case] Nome - Tipo - Data"
         const dataFormatada = new Date(f.data + 'T12:00:00').toLocaleDateString('pt-BR');
         const titulo = `[Case] ${f.mentorado} - ${f.tipo} - ${dataFormatada}`;
@@ -14777,18 +14774,25 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
         }
 
         try {
-          // Use local datetime string (not UTC) to avoid timezone offset
-          const startLocal = `${f.data}T${f.horario}:00`;
+          // Calendar recebe ISO com offset BRT explicito. Sem isso, qualquer
+          // ambiente fora de Sao Paulo pode interpretar o horario como UTC/local.
+          const startLocal = `${f.data}T${f.horario}:00-03:00`;
           const durMinutes = parseInt(f.duracao) || 60;
-          const endDt = new Date(new Date(`${startLocal}`).getTime() + durMinutes * 60000);
-          const endLocal = `${endDt.getFullYear()}-${String(endDt.getMonth()+1).padStart(2,'0')}-${String(endDt.getDate()).padStart(2,'0')}T${String(endDt.getHours()).padStart(2,'0')}:${String(endDt.getMinutes()).padStart(2,'0')}:00`;
+          const endDt = new Date(new Date(startLocal).getTime() + durMinutes * 60000);
+          const endLocal = formatSpallaIsoWithOffset(endDt);
 
-          // Build attendees: mentorado + convidados extras (do NOT auto-add logged-in user;
-          // the organizing account is adm@allindigitalmarketing.com.br via DWD impersonation,
-          // so logged-in user is not part of the meeting unless they add themselves to convidados_extras)
+          // Build attendees: mentorado + user logado + convidados extras.
+          // O evento e criado pelo adm@ via DWD; convidar o user garante que a
+          // call apareca no Google Calendar de quem agendou.
           const attendees = [];
-          if (f.email) attendees.push(f.email);
-          for (const e of extras) if (!attendees.includes(e)) attendees.push(e);
+          const addAttendee = (email) => {
+            const clean = String(email || '').trim().toLowerCase();
+            if (clean && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && !attendees.includes(clean)) attendees.push(clean);
+          };
+          addAttendee(f.email);
+          const currentUserEmail = (this.auth.currentUser?.email || '').trim().toLowerCase();
+          addAttendee(currentUserEmail);
+          extras.forEach(addAttendee);
 
           const calRes = await fetch(`${CONFIG.API_BASE}/api/calendar/create-event`, {
             method: 'POST',
@@ -14803,15 +14807,16 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
             }),
           });
           const calData = await calRes.json();
-          if (!calRes.ok) {
+          if (!calRes.ok || calData.error || !calData.event_id) {
             console.error('[Schedule] Calendar create failed', calRes.status, calData);
-            this.toast?.(`Calendar: ${calData.error || calRes.status}`, 'warning');
+            throw new Error(calData.error || `HTTP ${calRes.status}`);
           }
           if (calData.html_link) calendarUrl = calData.html_link;
           if (calData.event_id) gcalEventId = calData.event_id;
         } catch (e) {
           console.warn('[Schedule] Calendar creation warning:', e.message);
-          this.toast?.(`Calendar falhou: ${e.message}`, 'warning');
+          this.toast?.(`Calendar falhou: ${e.message}`, 'error');
+          return;
         }
 
         // Then: Insert into Supabase with links
