@@ -212,7 +212,7 @@ function operon() {
       sidebarOpen: true,
       mobileMenuOpen: false,
       search: '',
-      filters: { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '' },
+      filters: { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '', pendencia_tipo: '' },
       sort: 'nome',
       sortDir: 'asc',
       loading: true,
@@ -1016,6 +1016,14 @@ function operon() {
       if (statusFilter === 'aguardando_resposta') {
         return [];
       }
+      // Sub-filtro por pendencia_tipo (chips no painel). Quando aplicado,
+      // filtra só compromisso/cobranca/etc. Campo vem do classifier v34 patched
+      // — pendências antigas com pendencia_tipo=null não aparecem nos chips
+      // específicos (só na visão "Todas").
+      const tipoFilter = this.ui.filters?.pendencia_tipo;
+      if (tipoFilter) {
+        list = list.filter(p => p.pendencia_tipo === tipoFilter);
+      }
       // Sem filtro ou "precisa_reforco": mostra todos os itens da view
       return list.sort((a, b) => {
         return (prioOrder[a.prioridade_calculada] ?? 3) - (prioOrder[b.prioridade_calculada] ?? 3);
@@ -1051,6 +1059,12 @@ function operon() {
         // Esse card é só pra aguardando — se filtro é reforço, esconde tudo
         return [];
       }
+      // Sub-filtro por pendencia_tipo (chips no painel). Aplicado igual ao
+      // pendenciasList — só mostra dúvida/solicitação/bloqueio do mentee.
+      const tipoFilter = this.ui.filters?.pendencia_tipo;
+      if (tipoFilter) {
+        list = list.filter(p => p.pendencia_tipo === tipoFilter);
+      }
       return list.sort((a, b) => {
         return (prioOrder[a.prioridade_calculada] ?? 3) - (prioOrder[b.prioridade_calculada] ?? 3);
       });
@@ -1058,6 +1072,71 @@ function operon() {
 
     get aguardandoRespostaVisible() {
       return this.aguardandoExpanded ? this.aguardandoRespostaList : this.aguardandoRespostaList.slice(0, 15);
+    },
+
+    // Chips de filtro por pendencia_tipo no painel WA Pendências.
+    // Counts somam pendencias (team→mentee) + aguardandoResposta (mentee→team)
+    // ANTES de aplicar o filtro tipoFilter — assim os números refletem o universo
+    // total e o filtro pode ser limpado e reaplicado sem flicker.
+    get pendenciaTipoChips() {
+      const all = [
+        ...(this.data.pendencias || []),
+        ...(this.data.aguardandoResposta || []),
+      ];
+      const count = (t) => all.filter(p => p.pendencia_tipo === t).length;
+      return [
+        { value: 'compromisso_equipe', label: 'Compromissos',  count: count('compromisso_equipe'), color: '#dc2626', title: 'Equipe prometeu algo ("vou mandar amanhã")' },
+        { value: 'duvida',             label: 'Dúvidas',       count: count('duvida'),             color: '#2563eb', title: 'Mentee perguntou e ninguém respondeu' },
+        { value: 'solicitacao_mentee', label: 'Pedidos',       count: count('solicitacao_mentee'), color: '#7c3aed', title: 'Mentee pediu material/call' },
+        { value: 'bloqueio',           label: 'Bloqueios',     count: count('bloqueio'),           color: '#ea580c', title: 'Mentee travado, precisa ajuda' },
+        { value: 'cobranca_mentee',    label: 'Cobranças',     count: count('cobranca_mentee'),    color: '#0891b2', title: 'Equipe pediu algo do mentee' },
+      ];
+    },
+
+    // F3.3 — cria task em god_tasks a partir de uma pendência manualmente.
+    // Reaproveita a função SQL bridge_create_task() via supabase RPC.
+    // Mesma estrutura usada pelo trigger automático (compromisso_auto), mas
+    // com fonte='compromisso_manual' pra diferenciar nos relatórios.
+    async createTaskFromPendencia(p) {
+      const sb2 = await initSupabase();
+      if (!sb2) { this.toast('Supabase não conectado', 'error'); return; }
+      if (!p.mentorado_id) { this.toast('Pendência sem mentorado linkado', 'warning'); return; }
+
+      // Dedup local: marca otimisticamente pra evitar duplo-click
+      p._task_created = true;
+
+      // Default: prazo +3d ou prazo_estimado_dias se houver no banco
+      const dias = p.prazo_estimado_dias != null ? p.prazo_estimado_dias : 3;
+      const due = new Date();
+      due.setDate(due.getDate() + dias);
+      const dueDateStr = due.toISOString().slice(0, 10);
+
+      const conteudo = (p.conteudo_truncado || '').replace(/\s+/g, ' ').slice(0, 60);
+      const titulo = 'Combinado: ' + conteudo + (conteudo.length === 60 ? '...' : '');
+      const responsavel = p.autor_identificado || p.consultor_responsavel || this.currentUserName || 'Suporte CASE';
+
+      try {
+        const { data, error } = await sb2.rpc('bridge_create_task', {
+          p_mentorado_id: p.mentorado_id,
+          p_titulo:       titulo,
+          p_descricao:    'Criado manualmente do painel WA Pendências em ' +
+                          new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) +
+                          '\n\nMensagem original: "' + (p.conteudo_truncado || '') + '"',
+          p_responsavel:  responsavel,
+          p_prioridade:   'normal',
+          p_data_fim:     dueDateStr,
+          p_fonte:        'compromisso_manual',
+          p_interacao_id: p.interacao_id,
+          p_confianca:    null,
+          p_tags:         ['combinado', 'manual'],
+        });
+        if (error) throw error;
+        this.toast('Tarefa criada em /tasks · ' + responsavel, 'success');
+      } catch (e) {
+        p._task_created = false;  // rollback otimismo
+        console.warn('[createTaskFromPendencia] error:', e);
+        this.toast('Erro ao criar tarefa: ' + (e.message || e), 'error');
+      }
     },
 
     formatHorasPendente(horas) {
@@ -2978,7 +3057,7 @@ function operon() {
             // (classifier upstream é a fonte de verdade). Sem filtros de mentorado pra
             // não excluir quem tem cohort=NULL (PR #604).
             sb.from('interacoes_mentoria')
-              .select('id, mentorado_id, conteudo, sender_name, message_type, created_at, mentorados(id, nome, consultor_responsavel, ativo, cohort, grupo_whatsapp_id)')
+              .select('id, mentorado_id, conteudo, sender_name, message_type, created_at, pendencia_tipo, prazo_estimado_dias, mentorados(id, nome, consultor_responsavel, ativo, cohort, grupo_whatsapp_id)')
               .eq('eh_equipe', false)
               .eq('requer_resposta', true)
               .eq('respondido', false)
@@ -3099,6 +3178,8 @@ function operon() {
               prioridade_calculada: horas > 48 ? 'critico' : horas > 24 ? 'alto' : horas > 12 ? 'medio' : 'baixo',
               eh_equipe: false,
               direcao: 'mentee_to_team',
+              pendencia_tipo: r.pendencia_tipo || null,
+              prazo_estimado_dias: r.prazo_estimado_dias || null,
             };
           });
           // Reconcile counters per mentee — ambas as fontes feedback contagem do filtro
@@ -7546,7 +7627,7 @@ function operon() {
     },
 
     clearFilters() {
-      this.ui.filters = { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '' };
+      this.ui.filters = { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '', pendencia_tipo: '' };
       this.ui.search = '';
     },
 
