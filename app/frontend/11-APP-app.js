@@ -14741,12 +14741,11 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
         let zoomUrl = null;
         let calendarUrl = null;
         let gcalEventId = null;
+        const extras = (f.convidados_extras || '')
+          .split(/[\s,;]+/)
+          .map(e => e.trim().toLowerCase())
+          .filter(e => e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
         try {
-          // Parse convidados extras: comma/space/newline separated emails
-          const extras = (f.convidados_extras || '')
-            .split(/[\s,;]+/)
-            .map(e => e.trim().toLowerCase())
-            .filter(e => e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
           const zoomInvitees = [];
           if (f.email) zoomInvitees.push(f.email);
           for (const e of extras) if (!zoomInvitees.includes(e)) zoomInvitees.push(e);
@@ -14992,7 +14991,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
             id: c.id,
             mentorado: mentee?.nome || '',
             mentorado_id: c.mentorado_id,
-            data: formatSpallaDate(c.data_call),
+            data: formatSpallaDateKey(c.data_call),
             horario: raw.includes('T') ? formatSpallaTime(c.data_call) : '',
             tipo: c.tipo || 'acompanhamento',
             duracao: c.duracao_minutos || 60,
