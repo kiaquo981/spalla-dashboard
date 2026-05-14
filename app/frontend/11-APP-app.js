@@ -910,9 +910,12 @@ function operon() {
       } else if (this.ui.filters.status === 'sem_mensagens_7d') {
         // PR #673 (F1.1 do PRD). Silêncio nos últimos 7d. whatsapp_7d=count de
         // interacoes_mentoria na janela (qualquer tipo, qualquer direção).
+        // Campo vem de vw_god_overview.
         list = list.filter(m => (m.whatsapp_7d || 0) === 0);
       } else if (this.ui.filters.status === 'sem_mensagens_14d') {
         // Silêncio prolongado: 7d=0 E 30d=0 (proxy de 14d+ sem msg).
+        // whatsapp_30d=0 garante que faz tempo mesmo; sem isso, alguém que
+        // interagiu há 10 dias mas não nos últimos 7 entraria — não é o caso.
         list = list.filter(m => (m.whatsapp_7d || 0) === 0 && (m.whatsapp_30d || 0) === 0);
       }
       if (this.ui.filters.financeiro === 'sem_contrato') {
@@ -962,6 +965,10 @@ function operon() {
       const msgsPendentes = (this.data.pendencias || []).filter(p => p.direcao === 'team_to_mentee').length;
       const msgsAguardando = (this.data.aguardandoResposta || []).length;
       const mentoradosCriticos = this.data.mentees.filter(m => (m.horas_sem_resposta_equipe || 0) > 24).length;
+      // Silêncio: mentees sem nenhuma interação WhatsApp nos últimos 7 dias.
+      // whatsapp_7d/30d vêm de vw_god_overview (count de interacoes_mentoria por janela).
+      const semMensagens7d = this.data.mentees.filter(m => (m.whatsapp_7d || 0) === 0).length;
+      const semMensagens14d = this.data.mentees.filter(m => (m.whatsapp_7d || 0) === 0 && (m.whatsapp_30d || 0) === 0).length;
       return {
         totalMentorados,
         emDia: totalMentorados - criticos - altos,
@@ -977,6 +984,8 @@ function operon() {
         paEmExecucao: this.data.paPlanos.filter(p => p.status_geral === 'em_andamento').length,
         paParados: this.data.paPlanos.filter(p => p.status_geral === 'em_andamento' && (p.dias_sem_update || 0) > 14).length,
         paConcluidos: this.data.paPlanos.filter(p => p.status_geral === 'concluido').length,
+        semMensagens7d,
+        semMensagens14d,
       };
     },
 
