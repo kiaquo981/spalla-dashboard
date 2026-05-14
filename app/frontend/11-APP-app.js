@@ -858,6 +858,22 @@ function operon() {
 
     get filteredMentees() {
       let list = [...this.data.mentees];
+      // ───────────────────────────────────────────────────────────────────
+      // Filtros do dashboard Operon. Cada opção do <select> de Status no
+      // 10-APP-index.html:1837 deve casar com um else-if abaixo. Quando
+      // adicionar/renomear filtro, atualiza os DOIS lugares.
+      //
+      // Fontes dos campos (todos vêm via supabase-js):
+      //   - fase_jornada, risco_churn, cohort, contrato_assinado,
+      //     status_financeiro, consultor_responsavel, dias_desde_call,
+      //     tarefas_atrasadas, whatsapp_7d, whatsapp_30d
+      //     → vw_god_overview (recriada em supabase/migrations/20260415_*)
+      //   - msgs_pendentes_resposta, msgs_aguardando_resposta,
+      //     msgs_para_reforcar
+      //     → derivados em _reconcileMenteeCounters a partir de
+      //       data.pendencias + data.aguardandoResposta (view vw_god_pendencias)
+      //   - horas_sem_resposta_equipe → vw_god_overview (wa_stats CTE)
+      // ───────────────────────────────────────────────────────────────────
       if (this.ui.search) {
         const q = this.ui.search.toLowerCase();
         list = list.filter(m =>
@@ -870,17 +886,34 @@ function operon() {
       if (this.ui.filters.risco) list = list.filter(m => m.risco_churn === this.ui.filters.risco);
       if (this.ui.filters.cohort) list = list.filter(m => m.cohort === this.ui.filters.cohort);
       if (this.ui.filters.status === 'com_pendencia') {
+        // Tarefas atrasadas (god_tasks com prazo < now AND status=pendente) OU
+        // qualquer mensagem WA pendente (team→mentee + mentee→team somados).
         list = list.filter(m => (m.tarefas_atrasadas || 0) > 0 || (m.msgs_pendentes_resposta || 0) > 0);
       } else if (this.ui.filters.status === 'em_dia') {
+        // Zero tarefas atrasadas E risco_churn não-alto. NÃO valida msgs pendentes
+        // de propósito — mentorado em dia pode ter msg recente sem resposta ainda.
         list = list.filter(m => (m.tarefas_atrasadas || 0) === 0 && (m.risco_churn === 'baixo' || m.risco_churn === 'medio'));
       } else if (this.ui.filters.status === 'sem_call') {
+        // 21d sem call individual. Threshold definido pela Queila (PRD-V2 EPIC 5).
+        // Valor 999 default cobre mentorados que NUNCA fizeram call.
         list = list.filter(m => (m.dias_desde_call || 999) > 21);
       } else if (this.ui.filters.status === 'aguardando_resposta') {
+        // Mentee escreveu, equipe ainda não respondeu (direcao='mentee_to_team').
         list = list.filter(m => (m.msgs_aguardando_resposta || 0) > 0);
       } else if (this.ui.filters.status === 'precisa_reforco') {
+        // Equipe escreveu, mentee ainda não respondeu (direcao='team_to_mentee').
         list = list.filter(m => (m.msgs_para_reforcar || 0) > 0);
       } else if (this.ui.filters.status === 'risco_critico') {
+        // Cohort em risco — alto inclui ambos critico+alto pra dar visibilidade
+        // antes de virar churn confirmado. Threshold definido em vw_god_overview.
         list = list.filter(m => m.risco_churn === 'critico' || m.risco_churn === 'alto');
+      } else if (this.ui.filters.status === 'sem_mensagens_7d') {
+        // PR #673 (F1.1 do PRD). Silêncio nos últimos 7d. whatsapp_7d=count de
+        // interacoes_mentoria na janela (qualquer tipo, qualquer direção).
+        list = list.filter(m => (m.whatsapp_7d || 0) === 0);
+      } else if (this.ui.filters.status === 'sem_mensagens_14d') {
+        // Silêncio prolongado: 7d=0 E 30d=0 (proxy de 14d+ sem msg).
+        list = list.filter(m => (m.whatsapp_7d || 0) === 0 && (m.whatsapp_30d || 0) === 0);
       }
       if (this.ui.filters.financeiro === 'sem_contrato') {
         list = list.filter(m => m.contrato_assinado === false);
