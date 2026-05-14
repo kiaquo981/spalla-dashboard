@@ -17,6 +17,7 @@ const CONFIG = {
 };
 
 const SPALLA_TIME_ZONE = 'America/Sao_Paulo';
+const SPALLA_DEFAULT_CALENDAR_ATTENDEE = 'adm@allindigitalmarketing.com.br';
 
 function parseSpallaDateTime(dateLike, fallbackTime = '12:00:00') {
   if (!dateLike) return null;
@@ -14780,17 +14781,16 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           const endDt = new Date(new Date(startLocal).getTime() + durMinutes * 60000);
           const endLocal = formatSpallaIsoWithOffset(endDt);
 
-          // Build attendees: mentorado + user logado + convidados extras.
-          // O evento e criado pelo adm@ via DWD; convidar o user garante que a
-          // call apareca no Google Calendar de quem agendou.
+          // Build attendees: mentorado + adm@ padrao + convidados extras.
+          // Nao adicionar o usuario logado automaticamente: o calendario operacional
+          // da All In deve ser o convidado padrao em toda call agendada.
           const attendees = [];
           const addAttendee = (email) => {
             const clean = String(email || '').trim().toLowerCase();
             if (clean && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && !attendees.includes(clean)) attendees.push(clean);
           };
           addAttendee(f.email);
-          const currentUserEmail = (this.auth.currentUser?.email || '').trim().toLowerCase();
-          addAttendee(currentUserEmail);
+          addAttendee(SPALLA_DEFAULT_CALENDAR_ATTENDEE);
           extras.forEach(addAttendee);
 
           const calRes = await fetch(`${CONFIG.API_BASE}/api/calendar/create-event`, {
