@@ -2054,6 +2054,10 @@
                 <!-- Tags row -->
                 <div class="mc-card__tags">
                   <span class="mc-card__phase-tag" :class="phaseClass(m.fase_jornada)" x-text="phaseLabel(m.fase_jornada)"></span>
+                  <span class="mc-card__phase-tag"
+                    :style="(m.trilha || 'scale') === 'clinic' ? 'background:#ccfbf1;color:#0d9488' : 'background:#ede9fe;color:#7c3aed'"
+                    x-text="(m.trilha || 'scale').toUpperCase()"
+                    title="Trilha do mentorado"></span>
                   <span class="mc-card__marco" x-show="m.marco_atual" x-text="m.marco_atual"></span>
                   <span class="mc-card__cohort" x-text="m.cohort"></span>
                   <span class="mc-card__fin-badge mc-card__fin-badge--danger" x-show="!m.contrato_assinado" title="Click para atualizar status" style="cursor:pointer" @click.stop="openStatusEditModal(m.id)">SEM CONTRATO ✎</span>

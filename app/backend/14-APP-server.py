@@ -1391,7 +1391,7 @@ def supabase_request(method, path, body=None, _retries=3, _backoff=1.0):
 
 def get_mentees_with_email():
     """Fetch mentorados with email from Supabase"""
-    return supabase_request('GET', 'mentorados?select=id,nome,email,instagram,fase_jornada,cohort&email=not.is.null&order=nome')
+    return supabase_request('GET', 'mentorados?select=id,nome,email,instagram,fase_jornada,cohort,trilha&email=not.is.null&order=nome')
 
 
 def insert_scheduled_call(data):
@@ -5677,7 +5677,7 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             if other_updates:
                 result = supabase_request(
                     'PATCH',
-                    f'mentorados?id=eq.{mentee_id}&select=id,nome,fase_jornada,wa_status',
+                    f'mentorados?id=eq.{mentee_id}&select=id,nome,fase_jornada,wa_status,trilha',
                     other_updates
                 )
             self._send_json(result)
