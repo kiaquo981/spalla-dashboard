@@ -16,6 +16,37 @@ const CONFIG = {
   ITEMS_PER_PAGE: 50,
 };
 
+const SPALLA_TIME_ZONE = 'America/Sao_Paulo';
+const SPALLA_DEFAULT_CALENDAR_ATTENDEE = 'adm@allindigitalmarketing.com.br';
+
+function parseSpallaDateTime(dateLike, fallbackTime = '12:00:00') {
+  if (!dateLike) return null;
+  const raw = String(dateLike);
+  const dt = new Date(raw.includes('T') ? raw : `${raw}T${fallbackTime}-03:00`);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+
+function formatSpallaDate(dateLike, locale = 'pt-BR') {
+  const dt = parseSpallaDateTime(dateLike);
+  return dt ? dt.toLocaleDateString(locale, { timeZone: SPALLA_TIME_ZONE }) : '';
+}
+
+function formatSpallaDateKey(dateLike) {
+  const dt = parseSpallaDateTime(dateLike);
+  return dt ? dt.toLocaleDateString('en-CA', { timeZone: SPALLA_TIME_ZONE }) : '';
+}
+
+function formatSpallaTime(dateLike) {
+  const raw = String(dateLike || '');
+  if (!raw.includes('T')) return '';
+  const dt = parseSpallaDateTime(raw);
+  return dt ? dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: SPALLA_TIME_ZONE }) : '';
+}
+
+function formatSpallaIsoWithOffset(dt) {
+  return `${formatSpallaDateKey(dt)}T${formatSpallaTime(dt)}:00-03:00`;
+}
+
 // ===== TEAM MEMBERS =====
 // Note: Full member data (emails) stored in Supabase. Only identifiers kept here.
 const TEAM_MEMBERS = [
@@ -181,7 +212,7 @@ function operon() {
       sidebarOpen: true,
       mobileMenuOpen: false,
       search: '',
-      filters: { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '' },
+      filters: { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '', pendencia_tipo: '' },
       sort: 'nome',
       sortDir: 'asc',
       loading: true,
@@ -827,6 +858,22 @@ function operon() {
 
     get filteredMentees() {
       let list = [...this.data.mentees];
+      // ───────────────────────────────────────────────────────────────────
+      // Filtros do dashboard Operon. Cada opção do <select> de Status no
+      // 10-APP-index.html:1837 deve casar com um else-if abaixo. Quando
+      // adicionar/renomear filtro, atualiza os DOIS lugares.
+      //
+      // Fontes dos campos (todos vêm via supabase-js):
+      //   - fase_jornada, risco_churn, cohort, contrato_assinado,
+      //     status_financeiro, consultor_responsavel, dias_desde_call,
+      //     tarefas_atrasadas, whatsapp_7d, whatsapp_30d
+      //     → vw_god_overview (recriada em supabase/migrations/20260415_*)
+      //   - msgs_pendentes_resposta, msgs_aguardando_resposta,
+      //     msgs_para_reforcar
+      //     → derivados em _reconcileMenteeCounters a partir de
+      //       data.pendencias + data.aguardandoResposta (view vw_god_pendencias)
+      //   - horas_sem_resposta_equipe → vw_god_overview (wa_stats CTE)
+      // ───────────────────────────────────────────────────────────────────
       if (this.ui.search) {
         const q = this.ui.search.toLowerCase();
         list = list.filter(m =>
@@ -839,17 +886,37 @@ function operon() {
       if (this.ui.filters.risco) list = list.filter(m => m.risco_churn === this.ui.filters.risco);
       if (this.ui.filters.cohort) list = list.filter(m => m.cohort === this.ui.filters.cohort);
       if (this.ui.filters.status === 'com_pendencia') {
+        // Tarefas atrasadas (god_tasks com prazo < now AND status=pendente) OU
+        // qualquer mensagem WA pendente (team→mentee + mentee→team somados).
         list = list.filter(m => (m.tarefas_atrasadas || 0) > 0 || (m.msgs_pendentes_resposta || 0) > 0);
       } else if (this.ui.filters.status === 'em_dia') {
+        // Zero tarefas atrasadas E risco_churn não-alto. NÃO valida msgs pendentes
+        // de propósito — mentorado em dia pode ter msg recente sem resposta ainda.
         list = list.filter(m => (m.tarefas_atrasadas || 0) === 0 && (m.risco_churn === 'baixo' || m.risco_churn === 'medio'));
       } else if (this.ui.filters.status === 'sem_call') {
+        // 21d sem call individual. Threshold definido pela Queila (PRD-V2 EPIC 5).
+        // Valor 999 default cobre mentorados que NUNCA fizeram call.
         list = list.filter(m => (m.dias_desde_call || 999) > 21);
       } else if (this.ui.filters.status === 'aguardando_resposta') {
+        // Mentee escreveu, equipe ainda não respondeu (direcao='mentee_to_team').
         list = list.filter(m => (m.msgs_aguardando_resposta || 0) > 0);
       } else if (this.ui.filters.status === 'precisa_reforco') {
+        // Equipe escreveu, mentee ainda não respondeu (direcao='team_to_mentee').
         list = list.filter(m => (m.msgs_para_reforcar || 0) > 0);
       } else if (this.ui.filters.status === 'risco_critico') {
+        // Cohort em risco — alto inclui ambos critico+alto pra dar visibilidade
+        // antes de virar churn confirmado. Threshold definido em vw_god_overview.
         list = list.filter(m => m.risco_churn === 'critico' || m.risco_churn === 'alto');
+      } else if (this.ui.filters.status === 'sem_mensagens_7d') {
+        // PR #673 (F1.1 do PRD). Silêncio nos últimos 7d. whatsapp_7d=count de
+        // interacoes_mentoria na janela (qualquer tipo, qualquer direção).
+        // Campo vem de vw_god_overview.
+        list = list.filter(m => (m.whatsapp_7d || 0) === 0);
+      } else if (this.ui.filters.status === 'sem_mensagens_14d') {
+        // Silêncio prolongado: 7d=0 E 30d=0 (proxy de 14d+ sem msg).
+        // whatsapp_30d=0 garante que faz tempo mesmo; sem isso, alguém que
+        // interagiu há 10 dias mas não nos últimos 7 entraria — não é o caso.
+        list = list.filter(m => (m.whatsapp_7d || 0) === 0 && (m.whatsapp_30d || 0) === 0);
       }
       if (this.ui.filters.financeiro === 'sem_contrato') {
         list = list.filter(m => m.contrato_assinado === false);
@@ -898,6 +965,10 @@ function operon() {
       const msgsPendentes = (this.data.pendencias || []).filter(p => p.direcao === 'team_to_mentee').length;
       const msgsAguardando = (this.data.aguardandoResposta || []).length;
       const mentoradosCriticos = this.data.mentees.filter(m => (m.horas_sem_resposta_equipe || 0) > 24).length;
+      // Silêncio: mentees sem nenhuma interação WhatsApp nos últimos 7 dias.
+      // whatsapp_7d/30d vêm de vw_god_overview (count de interacoes_mentoria por janela).
+      const semMensagens7d = this.data.mentees.filter(m => (m.whatsapp_7d || 0) === 0).length;
+      const semMensagens14d = this.data.mentees.filter(m => (m.whatsapp_7d || 0) === 0 && (m.whatsapp_30d || 0) === 0).length;
       return {
         totalMentorados,
         emDia: totalMentorados - criticos - altos,
@@ -913,6 +984,8 @@ function operon() {
         paEmExecucao: this.data.paPlanos.filter(p => p.status_geral === 'em_andamento').length,
         paParados: this.data.paPlanos.filter(p => p.status_geral === 'em_andamento' && (p.dias_sem_update || 0) > 14).length,
         paConcluidos: this.data.paPlanos.filter(p => p.status_geral === 'concluido').length,
+        semMensagens7d,
+        semMensagens14d,
       };
     },
 
@@ -952,6 +1025,14 @@ function operon() {
       if (statusFilter === 'aguardando_resposta') {
         return [];
       }
+      // Sub-filtro por pendencia_tipo (chips no painel). Quando aplicado,
+      // filtra só compromisso/cobranca/etc. Campo vem do classifier v34 patched
+      // — pendências antigas com pendencia_tipo=null não aparecem nos chips
+      // específicos (só na visão "Todas").
+      const tipoFilter = this.ui.filters?.pendencia_tipo;
+      if (tipoFilter) {
+        list = list.filter(p => p.pendencia_tipo === tipoFilter);
+      }
       // Sem filtro ou "precisa_reforco": mostra todos os itens da view
       return list.sort((a, b) => {
         return (prioOrder[a.prioridade_calculada] ?? 3) - (prioOrder[b.prioridade_calculada] ?? 3);
@@ -987,6 +1068,12 @@ function operon() {
         // Esse card é só pra aguardando — se filtro é reforço, esconde tudo
         return [];
       }
+      // Sub-filtro por pendencia_tipo (chips no painel). Aplicado igual ao
+      // pendenciasList — só mostra dúvida/solicitação/bloqueio do mentee.
+      const tipoFilter = this.ui.filters?.pendencia_tipo;
+      if (tipoFilter) {
+        list = list.filter(p => p.pendencia_tipo === tipoFilter);
+      }
       return list.sort((a, b) => {
         return (prioOrder[a.prioridade_calculada] ?? 3) - (prioOrder[b.prioridade_calculada] ?? 3);
       });
@@ -994,6 +1081,71 @@ function operon() {
 
     get aguardandoRespostaVisible() {
       return this.aguardandoExpanded ? this.aguardandoRespostaList : this.aguardandoRespostaList.slice(0, 15);
+    },
+
+    // Chips de filtro por pendencia_tipo no painel WA Pendências.
+    // Counts somam pendencias (team→mentee) + aguardandoResposta (mentee→team)
+    // ANTES de aplicar o filtro tipoFilter — assim os números refletem o universo
+    // total e o filtro pode ser limpado e reaplicado sem flicker.
+    get pendenciaTipoChips() {
+      const all = [
+        ...(this.data.pendencias || []),
+        ...(this.data.aguardandoResposta || []),
+      ];
+      const count = (t) => all.filter(p => p.pendencia_tipo === t).length;
+      return [
+        { value: 'compromisso_equipe', label: 'Compromissos',  count: count('compromisso_equipe'), color: '#dc2626', title: 'Equipe prometeu algo ("vou mandar amanhã")' },
+        { value: 'duvida',             label: 'Dúvidas',       count: count('duvida'),             color: '#2563eb', title: 'Mentee perguntou e ninguém respondeu' },
+        { value: 'solicitacao_mentee', label: 'Pedidos',       count: count('solicitacao_mentee'), color: '#7c3aed', title: 'Mentee pediu material/call' },
+        { value: 'bloqueio',           label: 'Bloqueios',     count: count('bloqueio'),           color: '#ea580c', title: 'Mentee travado, precisa ajuda' },
+        { value: 'cobranca_mentee',    label: 'Cobranças',     count: count('cobranca_mentee'),    color: '#0891b2', title: 'Equipe pediu algo do mentee' },
+      ];
+    },
+
+    // F3.3 — cria task em god_tasks a partir de uma pendência manualmente.
+    // Reaproveita a função SQL bridge_create_task() via supabase RPC.
+    // Mesma estrutura usada pelo trigger automático (compromisso_auto), mas
+    // com fonte='compromisso_manual' pra diferenciar nos relatórios.
+    async createTaskFromPendencia(p) {
+      const sb2 = await initSupabase();
+      if (!sb2) { this.toast('Supabase não conectado', 'error'); return; }
+      if (!p.mentorado_id) { this.toast('Pendência sem mentorado linkado', 'warning'); return; }
+
+      // Dedup local: marca otimisticamente pra evitar duplo-click
+      p._task_created = true;
+
+      // Default: prazo +3d ou prazo_estimado_dias se houver no banco
+      const dias = p.prazo_estimado_dias != null ? p.prazo_estimado_dias : 3;
+      const due = new Date();
+      due.setDate(due.getDate() + dias);
+      const dueDateStr = due.toISOString().slice(0, 10);
+
+      const conteudo = (p.conteudo_truncado || '').replace(/\s+/g, ' ').slice(0, 60);
+      const titulo = 'Combinado: ' + conteudo + (conteudo.length === 60 ? '...' : '');
+      const responsavel = p.autor_identificado || p.consultor_responsavel || this.currentUserName || 'Suporte CASE';
+
+      try {
+        const { data, error } = await sb2.rpc('bridge_create_task', {
+          p_mentorado_id: p.mentorado_id,
+          p_titulo:       titulo,
+          p_descricao:    'Criado manualmente do painel WA Pendências em ' +
+                          new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) +
+                          '\n\nMensagem original: "' + (p.conteudo_truncado || '') + '"',
+          p_responsavel:  responsavel,
+          p_prioridade:   'normal',
+          p_data_fim:     dueDateStr,
+          p_fonte:        'compromisso_manual',
+          p_interacao_id: p.interacao_id,
+          p_confianca:    null,
+          p_tags:         ['combinado', 'manual'],
+        });
+        if (error) throw error;
+        this.toast('Tarefa criada em /tasks · ' + responsavel, 'success');
+      } catch (e) {
+        p._task_created = false;  // rollback otimismo
+        console.warn('[createTaskFromPendencia] error:', e);
+        this.toast('Erro ao criar tarefa: ' + (e.message || e), 'error');
+      }
     },
 
     formatHorasPendente(horas) {
@@ -2914,7 +3066,7 @@ function operon() {
             // (classifier upstream é a fonte de verdade). Sem filtros de mentorado pra
             // não excluir quem tem cohort=NULL (PR #604).
             sb.from('interacoes_mentoria')
-              .select('id, mentorado_id, conteudo, sender_name, message_type, created_at, mentorados(id, nome, consultor_responsavel, ativo, cohort, grupo_whatsapp_id)')
+              .select('id, mentorado_id, conteudo, sender_name, message_type, created_at, pendencia_tipo, prazo_estimado_dias, mentorados(id, nome, consultor_responsavel, ativo, cohort, grupo_whatsapp_id)')
               .eq('eh_equipe', false)
               .eq('requer_resposta', true)
               .eq('respondido', false)
@@ -3035,6 +3187,8 @@ function operon() {
               prioridade_calculada: horas > 48 ? 'critico' : horas > 24 ? 'alto' : horas > 12 ? 'medio' : 'baixo',
               eh_equipe: false,
               direcao: 'mentee_to_team',
+              pendencia_tipo: r.pendencia_tipo || null,
+              prazo_estimado_dias: r.prazo_estimado_dias || null,
             };
           });
           // Reconcile counters per mentee — ambas as fontes feedback contagem do filtro
@@ -3071,7 +3225,11 @@ function operon() {
               zoom_topic: c.zoom_topic,
               senha_call: c.senha_Call || c.senha_call || null,
               status_call: c.status_call || (c.link_gravacao ? 'realizada' : null),
-              horario_call: c.data_call && c.data_call.includes('T') ? c.data_call.substring(11, 16) : null,
+              // data_call vem do Postgres como TIMESTAMPTZ normalizado em UTC.
+              // substring naive (chars 11-16) mostra a hora UTC, não BRT — 16h BRT
+              // virava 19:00 na tela. Sempre converter via toLocaleTimeString com
+              // timeZone:America/Sao_Paulo. Mesmo padrão usado no _supabaseCalls render.
+              horario_call: formatSpallaTime(c.data_call) || null,
               link_plano_acao: c.link_plano_acao || null,
               link_youtube: c.link_youtube || null,
               transcript_completo: c.transcript_completo || null,
@@ -3361,7 +3519,7 @@ function operon() {
           ['--- CALLS ---'],
           ['Data', 'Tipo', 'Duração (min)', 'Status'],
           ...calls.map(c => [
-            c.data_call ? new Date(c.data_call).toLocaleDateString('pt-BR') : '',
+            formatSpallaDate(c.data_call),
             c.tipo_call || '',
             c.duracao || c.duracao_minutos || '',
             c.status_call || '',
@@ -7478,7 +7636,7 @@ function operon() {
     },
 
     clearFilters() {
-      this.ui.filters = { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '' };
+      this.ui.filters = { fase: '', risco: '', cohort: '', status: '', financeiro: '', carteira: '', pendencia_tipo: '' };
       this.ui.search = '';
     },
 
@@ -10464,6 +10622,20 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
     },
 
     async waAttemptRestart(instanceName) {
+      // Circuit breaker: para de tentar restart após 3 falhas consecutivas (Story Evolution-Loop-Fix)
+      this._waRestartFailures = this._waRestartFailures || {};
+      const fails = this._waRestartFailures[instanceName] || 0;
+      if (fails >= 3) {
+        console.warn(`[WA Session] Circuit breaker open for ${instanceName} after ${fails} failed restarts — stopping health check`);
+        this.waStopHealthCheck();
+        if (sb && this.data.waSession?.id && this.data.waSession.id !== 'prelinked') {
+          await sb.from('wa_sessions')
+            .update({ status: 'disconnected', qr_code_base64: null })
+            .eq('id', this.data.waSession.id);
+        }
+        if (this.data.waSession) this.data.waSession.status = 'disconnected';
+        return;
+      }
       try {
         const res = await fetch(`${CONFIG.API_BASE}/api/evolution/instance/restart/${instanceName}`, {
           method: 'POST',
@@ -10471,15 +10643,18 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
         });
         if (res.ok) {
           console.log('[WA Session] Restart successful');
+          this._waRestartFailures[instanceName] = 0;
         } else {
-          if (sb && this.data.waSession?.id) {
+          this._waRestartFailures[instanceName] = fails + 1;
+          if (sb && this.data.waSession?.id && this.data.waSession.id !== 'prelinked') {
             await sb.from('wa_sessions')
               .update({ status: 'disconnected', qr_code_base64: null })
               .eq('id', this.data.waSession.id);
-            this.data.waSession.status = 'disconnected';
           }
+          if (this.data.waSession) this.data.waSession.status = 'disconnected';
         }
       } catch (e) {
+        this._waRestartFailures[instanceName] = fails + 1;
         console.warn('[WA Session] Restart failed:', e.message);
       }
     },
@@ -11184,21 +11359,47 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       if (e.target) e.target.value = ''; // reset input
     },
 
-    // Story 3.3: Health check — 60s periodic polling
+    // Story 3.3: Health check — periodic polling com auto-stop e backoff (Evolution-Loop-Fix)
+    // ANTES: setInterval rodava eterno enquanto tab aberta, causando loop de restart em instâncias mortas.
+    // AGORA: setTimeout recursivo que para quando status muda OU max ticks alcançado.
     waStartHealthCheck() {
-      if (this._waHealthInterval) clearInterval(this._waHealthInterval);
-      this._waHealthInterval = setInterval(async () => {
+      this.waStopHealthCheck();
+      this._waHealthTicks = 0;
+      const MAX_TICKS_WITHOUT_PROGRESS = 30; // 30min máx (30 ticks × 60s)
+      const tick = async () => {
         const session = this.data.waSession;
-        if (!session || session.status !== 'connected') return;
+        if (!session || session.status !== 'connected') {
+          this.waStopHealthCheck();
+          return;
+        }
+        if (this._waHealthTicks >= MAX_TICKS_WITHOUT_PROGRESS) {
+          console.warn('[WA Session] Health check max ticks reached, stopping');
+          this.waStopHealthCheck();
+          return;
+        }
+        this._waHealthTicks++;
+        const statusBefore = session.status;
         await this.waVerifyConnection(session.instance_name);
-      }, 60000);
+        // Se restart mudou status, para o loop
+        if (this.data.waSession?.status !== statusBefore) {
+          this.waStopHealthCheck();
+          return;
+        }
+        this._waHealthTimer = setTimeout(tick, 60000);
+      };
+      this._waHealthTimer = setTimeout(tick, 60000);
     },
 
     waStopHealthCheck() {
+      if (this._waHealthTimer) {
+        clearTimeout(this._waHealthTimer);
+        this._waHealthTimer = null;
+      }
       if (this._waHealthInterval) {
         clearInterval(this._waHealthInterval);
         this._waHealthInterval = null;
       }
+      this._waHealthTicks = 0;
     },
 
     getWaMessageText(msg) {
@@ -14530,9 +14731,13 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       // If real Supabase calls loaded, use them
       if (this._supabaseCalls?.length) {
         return this._supabaseCalls.map(c => ({
-          call_id: c.call_id, mentorado: c.mentorado_nome, mentorado_id: c.mentorado_id, data: (c.data_call || '').substring(0, 10),
+          // Não usar substring(0,10) — data_call vem em UTC e calls noturnas BRT
+          // (>21h) caem no dia seguinte UTC, mostrando a data errada. Sempre
+          // formatar pelo fuso BRT.
+          call_id: c.call_id, mentorado: c.mentorado_nome, mentorado_id: c.mentorado_id,
+          data: formatSpallaDateKey(c.data_call),
           tipo: c.tipo_call || 'acompanhamento', duracao: c.duracao_minutos || 0,
-          horario: c.horario_call || null, status_call: c.status_call || null,
+          horario: formatSpallaTime(c.data_call) || c.horario_call || null, status_call: c.status_call || null,
           topic: c.zoom_topic || '', resumo: c.resumo || null,
           gravacao: c.link_gravacao || null,
           transcricao: c.link_transcricao || null,
@@ -14674,7 +14879,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       // Check for Google Calendar conflicts before proceeding
       this.ui.gcalConflict = null;
       if (f.data && f.horario && this.data.gcalEvents?.length) {
-        const slotStart = new Date(`${f.data}T${f.horario}:00`).getTime();
+        const slotStart = parseSpallaDateTime(`${f.data}T${f.horario}:00-03:00`).getTime();
         const margin = 30 * 60000; // ±30 minutes
         const conflict = this.data.gcalEvents.find(e => {
           const eStart = new Date(e.start).getTime();
@@ -14695,13 +14900,6 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           const found = this.data.mentees?.find(m => m.nome === f.mentorado);
           menteeId = found?.id || null;
         }
-
-        // Construct datetime from data + horario
-        // f.data comes from HTML input type="date" in format YYYY-MM-DD
-        // Zoom/Calendar expect ISO format. Create date as local, then convert properly
-        const d = new Date(`${f.data}T${f.horario}:00`);
-        const dataCall = d.toISOString();
-
         // Build title consistent with user naming: "[Case] Nome - Tipo - Data"
         const dataFormatada = new Date(f.data + 'T12:00:00').toLocaleDateString('pt-BR');
         const titulo = `[Case] ${f.mentorado} - ${f.tipo} - ${dataFormatada}`;
@@ -14710,12 +14908,11 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
         let zoomUrl = null;
         let calendarUrl = null;
         let gcalEventId = null;
+        const extras = (f.convidados_extras || '')
+          .split(/[\s,;]+/)
+          .map(e => e.trim().toLowerCase())
+          .filter(e => e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
         try {
-          // Parse convidados extras: comma/space/newline separated emails
-          const extras = (f.convidados_extras || '')
-            .split(/[\s,;]+/)
-            .map(e => e.trim().toLowerCase())
-            .filter(e => e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
           const zoomInvitees = [];
           if (f.email) zoomInvitees.push(f.email);
           for (const e of extras) if (!zoomInvitees.includes(e)) zoomInvitees.push(e);
@@ -14743,18 +14940,24 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
         }
 
         try {
-          // Use local datetime string (not UTC) to avoid timezone offset
-          const startLocal = `${f.data}T${f.horario}:00`;
+          // Calendar recebe ISO com offset BRT explicito. Sem isso, qualquer
+          // ambiente fora de Sao Paulo pode interpretar o horario como UTC/local.
+          const startLocal = `${f.data}T${f.horario}:00-03:00`;
           const durMinutes = parseInt(f.duracao) || 60;
-          const endDt = new Date(new Date(`${startLocal}`).getTime() + durMinutes * 60000);
-          const endLocal = `${endDt.getFullYear()}-${String(endDt.getMonth()+1).padStart(2,'0')}-${String(endDt.getDate()).padStart(2,'0')}T${String(endDt.getHours()).padStart(2,'0')}:${String(endDt.getMinutes()).padStart(2,'0')}:00`;
+          const endDt = new Date(new Date(startLocal).getTime() + durMinutes * 60000);
+          const endLocal = formatSpallaIsoWithOffset(endDt);
 
-          // Build attendees: mentorado + convidados extras (do NOT auto-add logged-in user;
-          // the organizing account is adm@allindigitalmarketing.com.br via DWD impersonation,
-          // so logged-in user is not part of the meeting unless they add themselves to convidados_extras)
+          // Build attendees: mentorado + adm@ padrao + convidados extras.
+          // Nao adicionar o usuario logado automaticamente: o calendario operacional
+          // da All In deve ser o convidado padrao em toda call agendada.
           const attendees = [];
-          if (f.email) attendees.push(f.email);
-          for (const e of extras) if (!attendees.includes(e)) attendees.push(e);
+          const addAttendee = (email) => {
+            const clean = String(email || '').trim().toLowerCase();
+            if (clean && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && !attendees.includes(clean)) attendees.push(clean);
+          };
+          addAttendee(f.email);
+          addAttendee(SPALLA_DEFAULT_CALENDAR_ATTENDEE);
+          extras.forEach(addAttendee);
 
           const calRes = await fetch(`${CONFIG.API_BASE}/api/calendar/create-event`, {
             method: 'POST',
@@ -14769,15 +14972,16 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
             }),
           });
           const calData = await calRes.json();
-          if (!calRes.ok) {
+          if (!calRes.ok || calData.error || !calData.event_id) {
             console.error('[Schedule] Calendar create failed', calRes.status, calData);
-            this.toast?.(`Calendar: ${calData.error || calRes.status}`, 'warning');
+            throw new Error(calData.error || `HTTP ${calRes.status}`);
           }
           if (calData.html_link) calendarUrl = calData.html_link;
           if (calData.event_id) gcalEventId = calData.event_id;
         } catch (e) {
           console.warn('[Schedule] Calendar creation warning:', e.message);
-          this.toast?.(`Calendar falhou: ${e.message}`, 'warning');
+          this.toast?.(`Calendar falhou: ${e.message}`, 'error');
+          return;
         }
 
         // Then: Insert into Supabase with links
@@ -14922,7 +15126,7 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           .order('data_call', { ascending: true });
 
         // Also fetch future calls (data_call >= today) that may not have status set
-        const today = new Date().toISOString().substring(0, 10);
+        const today = `${formatSpallaDateKey(new Date())}T00:00:00-03:00`;
         const { data: futuras, error: err2 } = await sb
           .from('calls_mentoria')
           .select('*')
@@ -14941,22 +15145,20 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
           seen.add(c.id);
           // Only include calls that haven't happened yet
           if (c.status_call === 'realizada') return false;
-          const raw = String(c.data_call);
-          const dt = raw.includes('T') ? new Date(c.data_call) : new Date(raw + 'T23:59:59');
+          const dt = parseSpallaDateTime(c.data_call, '23:59:59');
           return dt >= now;
         });
 
         this.data.scheduledCalls = calls.map(c => {
           const raw = String(c.data_call);
-          const dataCall = raw.includes('T') ? new Date(c.data_call) : new Date(raw + 'T12:00:00');
           const mentee = this.data.mentees?.find(m => m.id === c.mentorado_id);
 
           return {
             id: c.id,
             mentorado: mentee?.nome || '',
             mentorado_id: c.mentorado_id,
-            data: dataCall.toLocaleDateString('pt-BR'),
-            horario: raw.includes('T') ? dataCall.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
+            data: formatSpallaDateKey(c.data_call),
+            horario: raw.includes('T') ? formatSpallaTime(c.data_call) : '',
             tipo: c.tipo || 'acompanhamento',
             duracao: c.duracao_minutos || 60,
             status: c.status_call || 'agendada',

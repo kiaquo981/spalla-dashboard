@@ -4547,7 +4547,11 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             }
             call_data = {
                 'mentorado_id': int(mentorado_id),
-                'data_call': f'{data}T{horario}:00+00:00',
+                # horario vem do form em BRT (hora que o user digitou no Spalla).
+                # NUNCA usar +00:00 aqui — o Postgres normaliza pra UTC e o
+                # frontend renderiza +3h adiante. Mesmo offset usado no insert
+                # direto via supabase-js (11-APP-app.js) e no ClickUp milestone.
+                'data_call': f'{data}T{horario}:00-03:00',
                 'tipo': tipo,
                 'tipo_call': tipo_call_map.get(tipo, 'acompanhamento'),
                 'duracao_minutos': duracao,
@@ -4618,6 +4622,9 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                 attendees=body.get('attendees', []),
                 location=body.get('location', '')
             )
+            if isinstance(result, dict) and result.get('error'):
+                self._send_json(result, 500)
+                return
             self._send_json(result)
         except Exception as e:
             self._send_json({'error': str(e)}, 500)
@@ -5981,6 +5988,17 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         if '..' in target_path:
             self._send_json({'error': 'Invalid path'}, 400)
             return
+        # Block list opt-in via env var EVOLUTION_BLOCKED_INSTANCES (csv).
+        # Quando instância está marcada bloqueada (deslogada permanente, em manutenção, etc),
+        # retorna 410 Gone — frontend trata como falha e NÃO chama restart (waVerifyConnection
+        # só dispara restart no else de `if (res.ok)`, e res.ok=false em 410).
+        blocked_csv = os.environ.get('EVOLUTION_BLOCKED_INSTANCES', '').strip()
+        if blocked_csv:
+            blocked = {b.strip() for b in blocked_csv.split(',') if b.strip()}
+            for inst in blocked:
+                if f'/{inst}' in target_path or target_path.endswith(f'/{inst}'):
+                    self._send_json({'error': 'instance blocked', 'instance': inst, 'reason': 'admin disabled'}, 410)
+                    return
         url = f'{EVOLUTION_BASE}{target_path}'
         body = self._read_body() if method in ('POST', 'PUT') else None
 
