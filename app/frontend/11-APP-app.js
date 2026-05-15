@@ -10622,6 +10622,20 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
     },
 
     async waAttemptRestart(instanceName) {
+      // Circuit breaker: para de tentar restart após 3 falhas consecutivas (Story Evolution-Loop-Fix)
+      this._waRestartFailures = this._waRestartFailures || {};
+      const fails = this._waRestartFailures[instanceName] || 0;
+      if (fails >= 3) {
+        console.warn(`[WA Session] Circuit breaker open for ${instanceName} after ${fails} failed restarts — stopping health check`);
+        this.waStopHealthCheck();
+        if (sb && this.data.waSession?.id && this.data.waSession.id !== 'prelinked') {
+          await sb.from('wa_sessions')
+            .update({ status: 'disconnected', qr_code_base64: null })
+            .eq('id', this.data.waSession.id);
+        }
+        if (this.data.waSession) this.data.waSession.status = 'disconnected';
+        return;
+      }
       try {
         const res = await fetch(`${CONFIG.API_BASE}/api/evolution/instance/restart/${instanceName}`, {
           method: 'POST',
@@ -10629,15 +10643,18 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
         });
         if (res.ok) {
           console.log('[WA Session] Restart successful');
+          this._waRestartFailures[instanceName] = 0;
         } else {
-          if (sb && this.data.waSession?.id) {
+          this._waRestartFailures[instanceName] = fails + 1;
+          if (sb && this.data.waSession?.id && this.data.waSession.id !== 'prelinked') {
             await sb.from('wa_sessions')
               .update({ status: 'disconnected', qr_code_base64: null })
               .eq('id', this.data.waSession.id);
-            this.data.waSession.status = 'disconnected';
           }
+          if (this.data.waSession) this.data.waSession.status = 'disconnected';
         }
       } catch (e) {
+        this._waRestartFailures[instanceName] = fails + 1;
         console.warn('[WA Session] Restart failed:', e.message);
       }
     },
@@ -11342,21 +11359,47 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       if (e.target) e.target.value = ''; // reset input
     },
 
-    // Story 3.3: Health check — 60s periodic polling
+    // Story 3.3: Health check — periodic polling com auto-stop e backoff (Evolution-Loop-Fix)
+    // ANTES: setInterval rodava eterno enquanto tab aberta, causando loop de restart em instâncias mortas.
+    // AGORA: setTimeout recursivo que para quando status muda OU max ticks alcançado.
     waStartHealthCheck() {
-      if (this._waHealthInterval) clearInterval(this._waHealthInterval);
-      this._waHealthInterval = setInterval(async () => {
+      this.waStopHealthCheck();
+      this._waHealthTicks = 0;
+      const MAX_TICKS_WITHOUT_PROGRESS = 30; // 30min máx (30 ticks × 60s)
+      const tick = async () => {
         const session = this.data.waSession;
-        if (!session || session.status !== 'connected') return;
+        if (!session || session.status !== 'connected') {
+          this.waStopHealthCheck();
+          return;
+        }
+        if (this._waHealthTicks >= MAX_TICKS_WITHOUT_PROGRESS) {
+          console.warn('[WA Session] Health check max ticks reached, stopping');
+          this.waStopHealthCheck();
+          return;
+        }
+        this._waHealthTicks++;
+        const statusBefore = session.status;
         await this.waVerifyConnection(session.instance_name);
-      }, 60000);
+        // Se restart mudou status, para o loop
+        if (this.data.waSession?.status !== statusBefore) {
+          this.waStopHealthCheck();
+          return;
+        }
+        this._waHealthTimer = setTimeout(tick, 60000);
+      };
+      this._waHealthTimer = setTimeout(tick, 60000);
     },
 
     waStopHealthCheck() {
+      if (this._waHealthTimer) {
+        clearTimeout(this._waHealthTimer);
+        this._waHealthTimer = null;
+      }
       if (this._waHealthInterval) {
         clearInterval(this._waHealthInterval);
         this._waHealthInterval = null;
       }
+      this._waHealthTicks = 0;
     },
 
     getWaMessageText(msg) {
