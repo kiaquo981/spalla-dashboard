@@ -3156,9 +3156,11 @@ function operon() {
             } catch (e) {
               console.warn('[Spalla] Failed to load mentee emails:', e);
             }
-          } else {
+          } else if (!silent) {
             console.warn('[Spalla] Supabase mentees empty, using demo');
             this.loadDemoData();
+          } else {
+            console.warn('[Spalla] Silent refresh got empty mentees, keeping previous data');
           }
           if (cohort.data?.length) this.data.cohort = cohort.data;
           if (pendencias.data) {
@@ -3247,8 +3249,12 @@ function operon() {
           this.toast('Dados carregados do Supabase', 'success');
         } catch (e) {
           console.error('[Spalla] Fetch error:', e);
-          this.loadDemoData();
-          this.toast('Usando dados de demonstracao', 'info');
+          if (!silent) {
+            this.loadDemoData();
+            this.toast('Usando dados de demonstracao', 'info');
+          } else {
+            console.warn('[Spalla] Silent refresh failed, keeping previous data');
+          }
         }
       } else {
         this.loadDemoData();
