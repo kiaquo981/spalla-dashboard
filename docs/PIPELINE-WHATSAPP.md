@@ -93,10 +93,14 @@ FROM interacoes_mentoria WHERE created_at > NOW() - INTERVAL '7 days';
 
 ## Equipe CASE (telefones para heurísticas)
 
-| Nome | Telefone |
-|---|---|
-| Heitor | 5527999473185 |
-| Kaique | 5511964682447 |
-| Lara | 5524992514909 |
-| Queila | 5527988918032 |
-| Thiago | 5511967755879 |
+| Nome | Telefone | Notas |
+|---|---|---|
+| Heitor | 5527999473185 | |
+| Kaique | 5511964682447 | |
+| Lara | 5524992514909 | |
+| Queila | 5527988918032 | |
+| Queila (extra) | 5567991076464 | só nível 4 (8h) em alertas |
+| Thiago | 5511967755879 | |
+| Hugo | 5527992640273 | |
+| Felipe Gobbi | 5527999087857 | adicionado 2026-05-18 |
+| Atlas | 5527988804209 | bot do Gobbi, conta como team |
