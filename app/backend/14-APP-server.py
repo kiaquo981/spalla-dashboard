@@ -2430,8 +2430,9 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
     def _get_cors_origin(self):
         origin = self.headers.get('Origin', '')
         allowed = [
-            'https://spalla-dashboard.vercel.app',
-            'https://spalla-dashboard-git-',  # Vercel preview URLs
+            'https://ops.casein.com.br',           # dominio oficial novo
+            'https://spalla-dashboard.vercel.app', # legado, manter durante deprecation
+            'https://spalla-dashboard-git-',       # Vercel preview URLs
             'http://localhost:',
             'http://127.0.0.1:',
         ]
