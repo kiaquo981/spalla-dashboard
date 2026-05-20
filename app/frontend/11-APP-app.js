@@ -10538,11 +10538,19 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
     // ===================== WHATSAPP PER-USER SESSION =====================
 
     // Pre-linked Evolution instances per user (skip QR, always connected).
-    // Mariza foi corrigida em 2026-05-08: estava apontando pra producao002
-    // (instância global Case) + número 5511941936764 (Kaique). Agora vai pra
-    // sua própria instância spalla_u5.
+    //
+    // History:
+    // - 2026-05-08: Mariza estava em producao002 + chip Kaique (5511941936764),
+    //   causou crash Evolution por pareamento cruzado de QR. Movida pra spalla_u5
+    //   (instância pessoal dela) como mitigação.
+    // - 2026-05-20: Mariza voltou pra producao002 (instância compartilhada Case
+    //   is_global=true). spalla_u5 nunca foi pareada por ela (owner_jid NULL,
+    //   status disconnected) — não havia QR pra parear. producao002 é a fonte
+    //   real de conversas WA do time Case. Múltiplos users compartilhando é o
+    //   padrão (vide 3 entries do Kaique). Não há novo pareamento de QR neste
+    //   commit — apenas mapping JS.
     _waPrelinkedInstances: {
-      mariza: { instance_name: 'spalla_u5' },
+      mariza: { instance_name: 'producao002', phone_number: '5511941936764' },
       kaique: { instance_name: 'producao002', phone_number: '5511941936764' },
       'kaique rodrigues': { instance_name: 'producao002', phone_number: '5511941936764' },
       'kaique.azevedoo': { instance_name: 'producao002', phone_number: '5511941936764' },
