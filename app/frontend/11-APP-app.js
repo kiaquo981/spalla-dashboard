@@ -3080,7 +3080,11 @@ function operon() {
             sb.from('vw_mentorados_seguidores_latest').select('*'),
           ]);
           // Load calls in background (non-blocking)
-          const calls = await sb.from('calls_mentoria')
+          // Lê vw_calls_consolidated em vez de calls_mentoria direto pra deduplicar
+          // pares (agendada + realizada) ainda não reconciliados pelo cron.
+          // Quando fn_reconcile_calls roda (a cada 15min via GH Actions),
+          // calls_mentoria fica trivialmente igual à view.
+          const calls = await sb.from('vw_calls_consolidated')
             .select('id,mentorado_id,data_call,duracao_minutos,tipo,tipo_call,link_gravacao,link_transcricao,link_youtube,zoom_topic,status_call,"senha_Call",link_plano_acao,principais_topicos,decisoes_tomadas,created_at,mentorados(id,nome)')
             .order('data_call', { ascending: false })
             .limit(500);
@@ -3612,9 +3616,11 @@ function operon() {
       if (sb) {
         try {
           // Load deep detail + real calls in parallel
+          // Calls via vw_calls_consolidated pra deduplicar pares agendada/realizada
+          // ainda não fundidos pelo cron fn_reconcile_calls.
           const [detailRes, callsRes] = await Promise.all([
             sb.rpc('fn_god_mentorado_deep', { p_id: id }),
-            sb.from('calls_mentoria').select('*,mentorados(id,nome)').eq('mentorado_id', id).order('data_call', { ascending: false }),
+            sb.from('vw_calls_consolidated').select('*,mentorados(id,nome)').eq('mentorado_id', id).order('data_call', { ascending: false }),
           ]);
           if (detailRes.data) {
             const detail = typeof detailRes.data === 'string' ? JSON.parse(detailRes.data) : detailRes.data;
