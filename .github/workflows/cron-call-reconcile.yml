@@ -1,0 +1,54 @@
+name: Cron — Reconcile Calls (Agendada × Realizada)
+
+# Roda a cada 15 minutos durante horario comercial BRT (12:00-23:45 UTC = 09:00-20:45 BRT).
+# GitHub cron pode atrasar 5-15min em horarios de pico — ok pra reconciliação,
+# que tolera latência (call só aparece como "realizada" na agenda após o merge).
+on:
+  schedule:
+    - cron: "*/15 12-23 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (apenas lista pares detectados, sem fundir)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+      lookback_days:
+        description: "Janela passada (dias) — quantos dias atrás considerar"
+        required: false
+        default: "60"
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST /api/cron/reconcile-calls
+        env:
+          BACKEND_URL: ${{ secrets.SPALLA_BACKEND_URL }}
+          CRON_SECRET: ${{ secrets.SPALLA_CRON_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          LOOKBACK_DAYS: ${{ inputs.lookback_days || '60' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BACKEND_URL:-}" ] || [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::SPALLA_BACKEND_URL ou SPALLA_CRON_SECRET nao setados como secrets"
+            exit 1
+          fi
+          PAYLOAD=$(printf '{"dry_run":%s,"lookback_days":%s}' \
+            "$DRY_RUN" "$LOOKBACK_DAYS")
+          echo "POST $BACKEND_URL/api/cron/reconcile-calls"
+          echo "Payload: $PAYLOAD"
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
+            "$BACKEND_URL/api/cron/reconcile-calls" \
+            -H "X-Cron-Secret: $CRON_SECRET" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD")
+          BODY=$(echo "$RESPONSE" | head -n -1)
+          CODE=$(echo "$RESPONSE" | tail -n 1)
+          echo "HTTP $CODE"
+          echo "$BODY" | python3 -m json.tool || echo "$BODY"
+          if [ "$CODE" != "200" ]; then
+            exit 1
+          fi

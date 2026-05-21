@@ -3821,6 +3821,8 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._handle_create_clickup_milestone()
         elif self.path == '/api/cron/sync-calendar-to-clickup':
             self._handle_cron_sync_calendar_to_clickup()
+        elif self.path == '/api/cron/reconcile-calls':
+            self._handle_cron_reconcile_calls()
         elif self.path == '/api/sheets/sync':
             self._handle_sheets_sync()
         elif self.path == '/api/welcome-flow/register':
@@ -4823,6 +4825,67 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
 
         except Exception as e:
             print(f'[Cron] handler exception: {e}')
+            self._send_json({'error': 'exception', 'reason': str(e)}, 500)
+
+    def _handle_cron_reconcile_calls(self):
+        """POST /api/cron/reconcile-calls
+        Auth: header X-Cron-Secret = env CRON_SECRET.
+        Funde pares (agendada + realizada) de calls_mentoria via Supabase
+        function fn_reconcile_calls(p_apply, p_lookback_days). Cada par fundido
+        é registrado em _audit_call_merges.
+
+        Body opcional: {dry_run: bool, lookback_days: int}
+        """
+        provided = self.headers.get('X-Cron-Secret', '').strip()
+        if not CRON_SECRET or not hmac.compare_digest(provided, CRON_SECRET):
+            self._send_json({'error': 'Invalid cron secret'}, 401)
+            return
+
+        try:
+            body = {}
+            try:
+                body = json.loads(self._read_body() or '{}')
+            except Exception:
+                pass
+
+            dry_run = bool(body.get('dry_run', False))
+            lookback_days = int(body.get('lookback_days', 60))
+
+            sk = SUPABASE_SERVICE_KEY or SUPABASE_ANON_KEY
+            if not sk or not SUPABASE_URL:
+                self._send_json({'error': 'Supabase not configured'}, 500)
+                return
+
+            print(f'[Cron] reconcile-calls dry_run={dry_run} lookback={lookback_days}d')
+
+            rpc_url = f'{SUPABASE_URL}/rest/v1/rpc/fn_reconcile_calls'
+            payload = json.dumps({'p_apply': (not dry_run), 'p_lookback_days': lookback_days}).encode()
+            req = urllib.request.Request(rpc_url, data=payload, method='POST', headers={
+                'apikey': sk, 'Authorization': f'Bearer {sk}',
+                'Content-Type': 'application/json',
+            })
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    pairs = json.loads(r.read().decode('utf-8') or '[]')
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode('utf-8', errors='replace')[:500]
+                print(f'[Cron] reconcile-calls RPC failed: {e.code} {err_body}')
+                self._send_json({'error': f'RPC failed: {e.code}', 'detail': err_body}, 500)
+                return
+
+            counts = {'pairs_returned': len(pairs),
+                      'merged': sum(1 for p in pairs if p.get('action') == 'merged'),
+                      'would_merge': sum(1 for p in pairs if p.get('action') == 'would_merge'),
+                      'high_conf': sum(1 for p in pairs if p.get('confidence') == 'high'),
+                      'medium_conf': sum(1 for p in pairs if p.get('confidence') == 'medium'),
+                      'low_conf': sum(1 for p in pairs if p.get('confidence') == 'low')}
+
+            print(f'[Cron] reconcile-calls done counts={counts}')
+            self._send_json({'ok': True, 'dry_run': dry_run, 'lookback_days': lookback_days,
+                             'counts': counts, 'pairs': pairs})
+
+        except Exception as e:
+            print(f'[Cron] reconcile-calls exception: {e}')
             self._send_json({'error': 'exception', 'reason': str(e)}, 500)
 
     # ===== MEDIA PRESIGN (S3) =====

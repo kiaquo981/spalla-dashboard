@@ -3080,7 +3080,11 @@ function operon() {
             sb.from('vw_mentorados_seguidores_latest').select('*'),
           ]);
           // Load calls in background (non-blocking)
-          const calls = await sb.from('calls_mentoria')
+          // Lê vw_calls_consolidated em vez de calls_mentoria direto pra deduplicar
+          // pares (agendada + realizada) ainda não reconciliados pelo cron.
+          // Quando fn_reconcile_calls roda (a cada 15min via GH Actions),
+          // calls_mentoria fica trivialmente igual à view.
+          const calls = await sb.from('vw_calls_consolidated')
             .select('id,mentorado_id,data_call,duracao_minutos,tipo,tipo_call,link_gravacao,link_transcricao,link_youtube,zoom_topic,status_call,"senha_Call",link_plano_acao,principais_topicos,decisoes_tomadas,created_at,mentorados(id,nome)')
             .order('data_call', { ascending: false })
             .limit(500);
@@ -3612,9 +3616,11 @@ function operon() {
       if (sb) {
         try {
           // Load deep detail + real calls in parallel
+          // Calls via vw_calls_consolidated pra deduplicar pares agendada/realizada
+          // ainda não fundidos pelo cron fn_reconcile_calls.
           const [detailRes, callsRes] = await Promise.all([
             sb.rpc('fn_god_mentorado_deep', { p_id: id }),
-            sb.from('calls_mentoria').select('*,mentorados(id,nome)').eq('mentorado_id', id).order('data_call', { ascending: false }),
+            sb.from('vw_calls_consolidated').select('*,mentorados(id,nome)').eq('mentorado_id', id).order('data_call', { ascending: false }),
           ]);
           if (detailRes.data) {
             const detail = typeof detailRes.data === 'string' ? JSON.parse(detailRes.data) : detailRes.data;
@@ -10538,11 +10544,19 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
     // ===================== WHATSAPP PER-USER SESSION =====================
 
     // Pre-linked Evolution instances per user (skip QR, always connected).
-    // Mariza foi corrigida em 2026-05-08: estava apontando pra producao002
-    // (instância global Case) + número 5511941936764 (Kaique). Agora vai pra
-    // sua própria instância spalla_u5.
+    //
+    // History:
+    // - 2026-05-08: Mariza estava em producao002 + chip Kaique (5511941936764),
+    //   causou crash Evolution por pareamento cruzado de QR. Movida pra spalla_u5
+    //   (instância pessoal dela) como mitigação.
+    // - 2026-05-20: Mariza voltou pra producao002 (instância compartilhada Case
+    //   is_global=true). spalla_u5 nunca foi pareada por ela (owner_jid NULL,
+    //   status disconnected) — não havia QR pra parear. producao002 é a fonte
+    //   real de conversas WA do time Case. Múltiplos users compartilhando é o
+    //   padrão (vide 3 entries do Kaique). Não há novo pareamento de QR neste
+    //   commit — apenas mapping JS.
     _waPrelinkedInstances: {
-      mariza: { instance_name: 'spalla_u5' },
+      mariza: { instance_name: 'producao002', phone_number: '5511941936764' },
       kaique: { instance_name: 'producao002', phone_number: '5511941936764' },
       'kaique rodrigues': { instance_name: 'producao002', phone_number: '5511941936764' },
       'kaique.azevedoo': { instance_name: 'producao002', phone_number: '5511941936764' },
