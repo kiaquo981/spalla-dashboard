@@ -3736,7 +3736,7 @@ function operon() {
 
         // Try loading from Supabase wa_messages first (real data, with status)
         const { data: dbMsgs } = await sb.from('whatsapp_messages')
-          .select('id,message_id,sender_name,type,content,media_url,media_mime_type,quoted_message_id,timestamp,is_group,group_id')
+          .select('id,message_id,sender_name,type,content,caption,file_name,media_url,media_mime_type,media_storage_key,is_from_team,quoted_message_id,timestamp,is_group,group_id')
           .eq('group_id', remoteJid)
           .order('timestamp', { ascending: false })
           .limit(100);
@@ -3752,23 +3752,31 @@ function operon() {
         if (dbMsgs?.length) {
           usedSupabase = true;
           interactions = dbMsgs.reverse().map(msg => {
-            // Detect team: sender name matches a team member
+            // Equipe: usa a coluna is_from_team (Evolution fromMe — autoritativa).
+            // Name-matching só como fallback quando a coluna vier nula (mensagens antigas).
             const senderLower = (msg.sender_name || '').toLowerCase();
-            const isTeam = teamNames.has(senderLower) ||
-              [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower));
-            // Normalize content_type: Supabase stores WA types like 'conversation', 'extendedTextMessage'
-            // Template expects: text, audio, image, video, document
-            const MEDIA_TYPES = new Set(['audio', 'image', 'video', 'document', 'sticker']);
-            const rawType = (msg.type || '').toLowerCase();
-            const normalizedType = MEDIA_TYPES.has(rawType) ? rawType : 'text';
+            const isTeam = (msg.is_from_team != null)
+              ? !!msg.is_from_team
+              : (teamNames.has(senderLower) ||
+                 [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower)));
+            // Normaliza o tipo cru do WA ('audioMessage','imageMessage','conversation',
+            // 'extendedTextMessage','ptt'...) pro que o template espera: text/audio/image/video/document.
+            const rawType = (msg.type || 'text').replace('Message', '').toLowerCase();
+            // sticker não tem branch dedicado no template → renderiza como texto '[Sticker]'.
+            const contentType = rawType === 'ptt' ? 'audio'
+              : ['audio', 'image', 'video', 'document'].includes(rawType) ? rawType
+              : 'text';
+            const isMedia = contentType !== 'text';
             return {
               sender: isTeam ? (msg.sender_name || 'Equipe CASE') : (msg.sender_name || nome),
-              conteudo: msg.content || (normalizedType !== 'text' ? `[${rawType}]` : ''),
+              conteudo: contentType === 'document' ? (msg.file_name || msg.content || 'Documento')
+                : isMedia ? (msg.caption || '')
+                : (msg.content || (rawType === 'sticker' ? '[Sticker]' : '')),
               created_at: msg.timestamp,
               message_id: msg.message_id,
               is_from_team: isTeam,
-              content_type: normalizedType,
-              media_url: msg.media_url,
+              content_type: contentType,
+              media_url: this._buildDetailMediaUrl(msg, remoteJid, contentType),
             };
           });
         }
@@ -3804,6 +3812,12 @@ function operon() {
           this.data.detail._waGroupJid = remoteJid;
           this.data.detail._waFromSupabase = usedSupabase;
           this.data.detail._waLoaded = true;
+
+          // Rola pro fim — mostra as mensagens mais recentes (padrão WhatsApp).
+          this.$nextTick(() => {
+            const feed = document.getElementById('detail-wa-feed');
+            if (feed) feed.scrollTop = feed.scrollHeight;
+          });
 
           // Calculate response time and unread count
           if (interactions.length) {
@@ -4843,6 +4857,34 @@ function operon() {
       if (url.startsWith('http')) return url;
       // S3 key → stream proxy
       return `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(url)}`;
+    },
+
+    // Constrói a URL de mídia durável pra ficha do mentorado, espelhando loadWaMedia:
+    // 1) media_storage_key (ingest worker já subiu pro Hetzner S3 — mais durável)
+    // 2) URL presigned não-WhatsApp (Evolution resolveu) — usa direto
+    // 3) reconstrói a S3 key da Hetzner + fallback pra URL crua (que pode estar expirada;
+    //    o backend /api/media/stream tenta o S3 primeiro e cai no fallback).
+    // URLs mmg.whatsapp.net expiram em 24-48h, então nunca são confiadas direto.
+    _buildDetailMediaUrl(row, chatId, contentType) {
+      if (!contentType || contentType === 'text' || contentType === 'sticker') return null;
+      if (row.media_storage_key) {
+        return `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(row.media_storage_key)}`;
+      }
+      const isWaCdn = (u) => typeof u === 'string' && u.includes('mmg.whatsapp.net');
+      if (row.media_url && row.media_url.startsWith('http') && !isWaCdn(row.media_url)) {
+        return row.media_url;
+      }
+      const typeMap = { audio: 'audioMessage', image: 'imageMessage', video: 'videoMessage', document: 'documentMessage' };
+      const mediaType = typeMap[contentType];
+      if (!mediaType) return row.media_url || null;
+      const instanceId = (typeof EVOLUTION_CONFIG !== 'undefined' ? EVOLUTION_CONFIG?.INSTANCE_UUID : null)
+        || this._waActiveInstance().instance || 'default';
+      const tsMs = row.timestamp ? new Date(row.timestamp).getTime() : Date.now();
+      const ext = contentType === 'audio' ? 'oga' : contentType === 'image' ? 'jpg' : contentType === 'video' ? 'mp4' : 'bin';
+      const s3Key = `evolution-api/${instanceId}/${chatId}/${mediaType}/${tsMs}_${row.message_id}.${ext}`;
+      let url = `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(s3Key)}`;
+      if (row.media_url) url += `&fallback=${encodeURIComponent(row.media_url)}`;
+      return url;
     },
 
     openDetailWhatsApp() {
