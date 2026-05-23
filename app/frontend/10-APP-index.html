@@ -3033,7 +3033,7 @@
                             <template x-if="msg.media_url">
                               <div>
                                 <!-- Onda 5: player custom com waveform também na ficha do mentorado -->
-                                <div class="wa-audio" x-data="waAudioPlayer(waDetailMediaUrl(msg.media_url), msg.id || mi)" x-init="init()">
+                                <div class="wa-audio" x-data="waAudioPlayer(waDetailMedia(msg), msg.message_id || mi)" x-init="init()">
                                   <button class="wa-audio__play" @click="toggle()" :title="playing ? 'Pausar' : 'Tocar'">
                                     <svg x-show="!playing" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                                     <svg x-show="playing" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
@@ -3046,7 +3046,7 @@
                                   <span class="wa-audio__time" x-text="playing || currentTime > 0 ? fmtTime(currentTime) : fmtTime(duration)"></span>
                                   <button class="wa-audio__speed" @click="cycleSpeed()" :title="'Velocidade ' + speed + 'x'" x-text="speed + 'x'"></button>
                                 </div>
-                                <audio class="wa-audio--legacy" controls :src="waDetailMediaUrl(msg.media_url)" style="max-width:260px;border-radius:8px" preload="none"></audio>
+                                <audio class="wa-audio--legacy" controls :src="waDetailMedia(msg)" style="max-width:260px;border-radius:8px" preload="none"></audio>
                               </div>
                             </template>
                             <template x-if="!msg.media_url">
@@ -3059,7 +3059,7 @@
                         <template x-if="msg.content_type === 'image'">
                           <div class="wa-bubble__media">
                             <template x-if="msg.media_url">
-                              <img :src="waDetailMediaUrl(msg.media_url)" style="max-width:260px;border-radius:8px;cursor:pointer" @click="ui.waLightboxUrl = waDetailMediaUrl(msg.media_url)" loading="lazy">
+                              <img :src="waDetailMedia(msg)" style="max-width:260px;border-radius:8px;cursor:pointer" @click="ui.waLightboxUrl = waDetailMedia(msg)" loading="lazy">
                             </template>
                             <template x-if="!msg.media_url">
                               <div style="padding:8px;color:var(--neutral-400);font-size:12px">📷 Imagem</div>
@@ -3072,7 +3072,7 @@
                         <template x-if="msg.content_type === 'video'">
                           <div class="wa-bubble__media">
                             <template x-if="msg.media_url">
-                              <video controls :src="waDetailMediaUrl(msg.media_url)" style="max-width:260px;border-radius:8px" preload="metadata"></video>
+                              <video controls :src="waDetailMedia(msg)" style="max-width:260px;border-radius:8px" preload="metadata"></video>
                             </template>
                             <template x-if="!msg.media_url">
                               <div style="padding:8px;color:var(--neutral-400);font-size:12px">🎥 Video</div>
@@ -3083,7 +3083,7 @@
                         <!-- Document message -->
                         <template x-if="msg.content_type === 'document'">
                           <div class="wa-bubble__media">
-                            <a :href="msg.media_url ? waDetailMediaUrl(msg.media_url) : '#'" target="_blank" class="wa-doc-link">
+                            <a :href="msg.media_url ? waDetailMedia(msg) : '#'" target="_blank" class="wa-doc-link">
                               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                               <span x-text="msg.conteudo || 'Documento'"></span>
                             </a>

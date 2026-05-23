@@ -3776,6 +3776,15 @@ function operon() {
               : ['audio', 'image', 'video', 'document'].includes(rawType) ? rawType
               : 'text';
             const isMedia = contentType !== 'text';
+            // Mídia: reusa o MESMO pipeline do chat completo (loadWaMedia), que resolve o
+            // UUID da instância Evolution dona do grupo, prioriza media_storage_key (Hetzner)
+            // e cai no fallback CDN. Popula waMediaUrls[message_id] de forma reativa — quando
+            // o UUID resolve em background, a URL se corrige sozinha na re-render. Sem o UUID
+            // certo a S3 key não bate e o áudio fica mudo.
+            let mediaUrl = null;
+            if (isMedia) {
+              mediaUrl = this.loadWaMedia(this._waDbToEvolutionFormat(msg)) || null;
+            }
             return {
               sender: isTeam ? (msg.sender_name || 'Equipe CASE') : (msg.sender_name || nome),
               conteudo: contentType === 'document' ? (msg.file_name || msg.content || 'Documento')
@@ -3785,7 +3794,7 @@ function operon() {
               message_id: msg.message_id,
               is_from_team: isTeam,
               content_type: contentType,
-              media_url: this._buildDetailMediaUrl(msg, remoteJid, contentType),
+              media_url: mediaUrl,
             };
           });
         }
@@ -4868,32 +4877,13 @@ function operon() {
       return `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(url)}`;
     },
 
-    // Constrói a URL de mídia durável pra ficha do mentorado, espelhando loadWaMedia:
-    // 1) media_storage_key (ingest worker já subiu pro Hetzner S3 — mais durável)
-    // 2) URL presigned não-WhatsApp (Evolution resolveu) — usa direto
-    // 3) reconstrói a S3 key da Hetzner + fallback pra URL crua (que pode estar expirada;
-    //    o backend /api/media/stream tenta o S3 primeiro e cai no fallback).
-    // URLs mmg.whatsapp.net expiram em 24-48h, então nunca são confiadas direto.
-    _buildDetailMediaUrl(row, chatId, contentType) {
-      if (!contentType || contentType === 'text' || contentType === 'sticker') return null;
-      if (row.media_storage_key) {
-        return `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(row.media_storage_key)}`;
-      }
-      const isWaCdn = (u) => typeof u === 'string' && u.includes('mmg.whatsapp.net');
-      if (row.media_url && row.media_url.startsWith('http') && !isWaCdn(row.media_url)) {
-        return row.media_url;
-      }
-      const typeMap = { audio: 'audioMessage', image: 'imageMessage', video: 'videoMessage', document: 'documentMessage' };
-      const mediaType = typeMap[contentType];
-      if (!mediaType) return row.media_url || null;
-      const instanceId = (typeof EVOLUTION_CONFIG !== 'undefined' ? EVOLUTION_CONFIG?.INSTANCE_UUID : null)
-        || this._waActiveInstance().instance || 'default';
-      const tsMs = row.timestamp ? new Date(row.timestamp).getTime() : Date.now();
-      const ext = contentType === 'audio' ? 'oga' : contentType === 'image' ? 'jpg' : contentType === 'video' ? 'mp4' : 'bin';
-      const s3Key = `evolution-api/${instanceId}/${chatId}/${mediaType}/${tsMs}_${row.message_id}.${ext}`;
-      let url = `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(s3Key)}`;
-      if (row.media_url) url += `&fallback=${encodeURIComponent(row.media_url)}`;
-      return url;
+    // URL de mídia da ficha. Prioriza o cache reativo waMediaUrls (preenchido por
+    // loadWaMedia no loader, com o UUID da instância já resolvido) e cai na URL inicial
+    // calculada no carregamento. Como waMediaUrls é reativo, quando o UUID resolve em
+    // background o <audio>/<img> se atualiza sozinho.
+    waDetailMedia(msg) {
+      if (!msg) return '';
+      return (this.waMediaUrls && this.waMediaUrls[msg.message_id]) || msg.media_url || '';
     },
 
     openDetailWhatsApp() {
