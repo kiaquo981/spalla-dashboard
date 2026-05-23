@@ -3736,7 +3736,7 @@ function operon() {
 
         // Try loading from Supabase wa_messages first (real data, with status)
         const { data: dbMsgs } = await sb.from('whatsapp_messages')
-          .select('id,message_id,sender_name,type,content,caption,file_name,media_url,media_mime_type,media_storage_key,is_from_team,quoted_message_id,timestamp,is_group,group_id')
+          .select('id,message_id,sender_name,sender_id,type,content,caption,file_name,media_url,media_mime_type,media_storage_key,quoted_message_id,timestamp,is_group,group_id')
           .eq('group_id', remoteJid)
           .order('timestamp', { ascending: false })
           .limit(100);
@@ -3751,14 +3751,23 @@ function operon() {
 
         if (dbMsgs?.length) {
           usedSupabase = true;
-          interactions = dbMsgs.reverse().map(msg => {
-            // Equipe: usa a coluna is_from_team (Evolution fromMe — autoritativa).
-            // Name-matching só como fallback quando a coluna vier nula (mensagens antigas).
+          // Filtra tipos do WhatsApp que NÃO têm conteúdo visível pro humano —
+          // sem isso aparecem bolhas vazias na ficha (reactionMessage = reação
+          // a outra msg; secretEncryptedMessage = criptografada, indecifrável;
+          // protocolMessage / senderKeyDistributionMessage = handshake interno do WA).
+          const INVISIBLE_TYPES = new Set([
+            'reactionMessage', 'secretEncryptedMessage',
+            'protocolMessage', 'senderKeyDistributionMessage',
+          ]);
+          interactions = dbMsgs.reverse()
+            .filter(msg => !INVISIBLE_TYPES.has(msg.type))
+            .map(msg => {
+            // Equipe = sender_name bate com algum membro cadastrado em `members`.
+            // (A coluna `is_from_team` em whatsapp_messages NÃO existe — sinal autoritativo
+            // de fromMe não chega no banco hoje. Name-match é o que temos.)
             const senderLower = (msg.sender_name || '').toLowerCase();
-            const isTeam = (msg.is_from_team != null)
-              ? !!msg.is_from_team
-              : (teamNames.has(senderLower) ||
-                 [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower)));
+            const isTeam = teamNames.has(senderLower) ||
+              [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower));
             // Normaliza o tipo cru do WA ('audioMessage','imageMessage','conversation',
             // 'extendedTextMessage','ptt'...) pro que o template espera: text/audio/image/video/document.
             const rawType = (msg.type || 'text').replace('Message', '').toLowerCase();
