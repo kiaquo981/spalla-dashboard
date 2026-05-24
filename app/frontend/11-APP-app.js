@@ -3736,7 +3736,7 @@ function operon() {
 
         // Try loading from Supabase wa_messages first (real data, with status)
         const { data: dbMsgs } = await sb.from('whatsapp_messages')
-          .select('id,message_id,sender_name,type,content,media_url,media_mime_type,quoted_message_id,timestamp,is_group,group_id')
+          .select('id,message_id,sender_name,sender_id,type,content,caption,file_name,media_url,media_mime_type,media_storage_key,quoted_message_id,timestamp,is_group,group_id')
           .eq('group_id', remoteJid)
           .order('timestamp', { ascending: false })
           .limit(100);
@@ -3751,24 +3751,46 @@ function operon() {
 
         if (dbMsgs?.length) {
           usedSupabase = true;
-          interactions = dbMsgs.reverse().map(msg => {
-            // Detect team: sender name matches a team member
+          // Tipos do WhatsApp sem conteúdo visível pro humano — sem filtrar viram bolhas vazias
+          // (reactionMessage = reação a outra msg; secretEncryptedMessage = criptografada;
+          // protocolMessage / senderKeyDistributionMessage = handshake interno do WA).
+          const INVISIBLE_TYPES = new Set([
+            'reactionMessage', 'secretEncryptedMessage',
+            'protocolMessage', 'senderKeyDistributionMessage',
+          ]);
+          interactions = dbMsgs.reverse()
+            .filter(msg => !INVISIBLE_TYPES.has(msg.type))
+            .map(msg => {
+            // Equipe = sender_name bate com algum membro cadastrado em `members`.
+            // (A coluna is_from_team NÃO existe em whatsapp_messages; name-match é o sinal disponível.)
             const senderLower = (msg.sender_name || '').toLowerCase();
             const isTeam = teamNames.has(senderLower) ||
               [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower));
-            // Normalize content_type: Supabase stores WA types like 'conversation', 'extendedTextMessage'
-            // Template expects: text, audio, image, video, document
-            const MEDIA_TYPES = new Set(['audio', 'image', 'video', 'document', 'sticker']);
-            const rawType = (msg.type || '').toLowerCase();
-            const normalizedType = MEDIA_TYPES.has(rawType) ? rawType : 'text';
+            // Normaliza o tipo cru do WA ('audioMessage','imageMessage','conversation',
+            // 'extendedTextMessage','ptt'...) pro que o template espera: text/audio/image/video/document.
+            const rawType = (msg.type || 'text').replace('Message', '').toLowerCase();
+            const contentType = rawType === 'ptt' ? 'audio'
+              : ['audio', 'image', 'video', 'document'].includes(rawType) ? rawType
+              : 'text';
+            const isMedia = contentType !== 'text';
+            // Mídia: reusa o MESMO pipeline do chat completo (loadWaMedia), que resolve o UUID
+            // da instância Evolution dona do grupo, prioriza media_storage_key (Hetzner) e cai no
+            // fallback CDN. Popula waMediaUrls[message_id] de forma reativa. Sem o UUID certo a
+            // S3 key não bate e o áudio fica mudo.
+            let mediaUrl = null;
+            if (isMedia) {
+              mediaUrl = this.loadWaMedia(this._waDbToEvolutionFormat(msg)) || null;
+            }
             return {
               sender: isTeam ? (msg.sender_name || 'Equipe CASE') : (msg.sender_name || nome),
-              conteudo: msg.content || (normalizedType !== 'text' ? `[${rawType}]` : ''),
+              conteudo: contentType === 'document' ? (msg.file_name || msg.content || 'Documento')
+                : isMedia ? (msg.caption || '')
+                : (msg.content || (rawType === 'sticker' ? '[Sticker]' : '')),
               created_at: msg.timestamp,
               message_id: msg.message_id,
               is_from_team: isTeam,
-              content_type: normalizedType,
-              media_url: msg.media_url,
+              content_type: contentType,
+              media_url: mediaUrl,
             };
           });
         }
@@ -3804,6 +3826,12 @@ function operon() {
           this.data.detail._waGroupJid = remoteJid;
           this.data.detail._waFromSupabase = usedSupabase;
           this.data.detail._waLoaded = true;
+
+          // Rola pro fim — mostra as mensagens mais recentes (padrão WhatsApp).
+          this.$nextTick(() => {
+            const feed = document.getElementById('detail-wa-feed');
+            if (feed) feed.scrollTop = feed.scrollHeight;
+          });
 
           // Calculate response time and unread count
           if (interactions.length) {
@@ -4843,6 +4871,14 @@ function operon() {
       if (url.startsWith('http')) return url;
       // S3 key → stream proxy
       return `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(url)}`;
+    },
+
+    // URL de mídia da ficha. Prioriza o cache reativo waMediaUrls (preenchido por loadWaMedia
+    // no loader, já com o UUID da instância resolvido) e cai na URL inicial. Como waMediaUrls
+    // é reativo, quando o UUID resolve em background o <audio>/<img> se atualiza sozinho.
+    waDetailMedia(msg) {
+      if (!msg) return '';
+      return (this.waMediaUrls && this.waMediaUrls[msg.message_id]) || msg.media_url || '';
     },
 
     openDetailWhatsApp() {
