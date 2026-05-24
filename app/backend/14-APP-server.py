@@ -89,6 +89,17 @@ S3_BUCKET     = os.environ.get('S3_BUCKET', 'case-evolution-media')
 S3_ENDPOINT   = os.environ.get('S3_ENDPOINT', 'hel1.your-objectstorage.com')
 S3_REGION     = os.environ.get('S3_REGION', 'eu-central')
 
+
+def _s3_encode_key(key):
+    """URI-encode a S3 key pro canonical_uri da assinatura AWS SigV4.
+
+    Cada segmento é encodado deixando só os caracteres unreserved (A-Za-z0-9-._~),
+    preservando as barras. CRÍTICO: chatId de grupo do WhatsApp tem '@' (ex.: '...@g.us')
+    e o ':' aparece em alguns JIDs — sem encodar, a assinatura calculada difere da que o
+    servidor recalcula → 403 SignatureDoesNotMatch em TODO PUT/GET de mídia de grupo.
+    A URL real do request deve usar exatamente esta mesma string encodada."""
+    return '/'.join(urllib.parse.quote(seg, safe='-._~') for seg in key.split('/'))
+
 # ===== AI CONFIG (Semantic Search + Processing) =====
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 VOYAGE_API_KEY = os.environ.get('VOYAGE_API_KEY', '')
@@ -256,7 +267,7 @@ def generate_presigned_url(key, expires=3600):
 
     # Canonical request
     method = 'GET'
-    canonical_uri = f'/{S3_BUCKET}/{key}'
+    canonical_uri = f'/{S3_BUCKET}/{_s3_encode_key(key)}'
     credential_scope = f'{datestamp}/{S3_REGION}/s3/aws4_request'
 
     canonical_querystring = f'X-Amz-Algorithm={algorithm}&X-Amz-Credential={urllib.parse.quote(f"{S3_ACCESS_KEY}/{credential_scope}", safe="")}&X-Amz-Date={amz_date}&X-Amz-Expires={expires}&X-Amz-SignedHeaders=host'
@@ -294,7 +305,7 @@ def s3_put_object(key, body_bytes, content_type='application/octet-stream'):
     datestamp = now.strftime('%Y%m%d')
 
     method = 'PUT'
-    canonical_uri = f'/{S3_BUCKET}/{key}'
+    canonical_uri = f'/{S3_BUCKET}/{_s3_encode_key(key)}'
     credential_scope = f'{datestamp}/{S3_REGION}/s3/aws4_request'
 
     payload_hash = hashlib.sha256(body_bytes).hexdigest()
