@@ -5042,30 +5042,53 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                     print(f'[Stream] Fallback URL also failed: {fb_err}')
 
             if he.code in [403, 404]:
-                # Recuperação por ts-drift: o worker nomeia o arquivo com o timestamp de
-                # processamento (1-2s após a mensagem), mas o frontend reconstrói a key com o
-                # timestamp da MENSAGEM → key não bate por segundos → 404. Aqui listamos o
-                # prefixo `evolution-api/{uuid}/{chatId}/{type}/` e casamos pelo message_id
-                # (a parte após o `_` no filename), servindo o arquivo real do bucket.
+                # Recuperação por ts-drift + UUID. Duas causas de 404 numa key reconstruída
+                # pelo frontend:
+                #   (1) ts-drift: o worker nomeia o arquivo com o timestamp de PROCESSAMENTO
+                #       (~1-2s após a msg), mas o frontend usa o timestamp da MENSAGEM.
+                #   (2) UUID errado: a mídia foi salva sob o UUID da instância DONA do grupo,
+                #       mas o frontend pode reconstruir com outro UUID (cache miss / genérico).
+                # Solução: casar pelo message_id (ignorando ts e extensão) dentro do prefixo
+                # `evolution-api/{uuid}/{chatId}/{type}/`, tentando o UUID da key E o UUID
+                # resolvido via RPC resolve_instance_for_group(chatId).
                 try:
                     parts = key.split('/')
                     # key esperada: evolution-api/{uuid}/{chatId}/{type}/{ts}_{msgId}.{ext}
                     if len(parts) >= 5:
-                        filename = parts[-1]
-                        m = re.match(r'^\d+_(.+)\.([^.]+)$', filename)
+                        m = re.match(r'^\d+_(.+)\.([^.]+)$', parts[-1])
                         if m:
                             msg_id = m.group(1)
-                            prefix = '/'.join(parts[:-1]) + '/'
-                            candidates = s3_list_objects(prefix, max_keys=1000)
+                            key_uuid = parts[1]
+                            chat_id = parts[2]
+                            msg_type = parts[3]
+
+                            # UUIDs candidatos: o da key + o(s) resolvido(s) pra esse grupo.
+                            uuids = [key_uuid]
+                            try:
+                                rpc = supabase_request('POST', 'rpc/resolve_instance_for_group',
+                                                       {'p_group_jid': chat_id})
+                                rows = rpc.json() if hasattr(rpc, 'json') else None
+                                if isinstance(rows, list):
+                                    for r in rows:
+                                        u = r.get('instance_uuid')
+                                        if u and u not in uuids:
+                                            uuids.append(u)
+                            except Exception as ru:
+                                print(f'[Stream] resolve uuid via RPC falhou: {ru}')
+
                             match = None
-                            for cand in candidates:
-                                cfn = cand.split('/')[-1]
-                                cm = re.match(r'^\d+_(.+)\.([^.]+)$', cfn)
-                                if cm and cm.group(1) == msg_id:
-                                    match = cand
+                            for u in uuids:
+                                prefix = f'evolution-api/{u}/{chat_id}/{msg_type}/'
+                                for cand in s3_list_objects(prefix, max_keys=1000):
+                                    cm = re.match(r'^\d+_(.+)\.([^.]+)$', cand.split('/')[-1])
+                                    if cm and cm.group(1) == msg_id:
+                                        match = cand
+                                        break
+                                if match:
                                     break
+
                             if match and match != key:
-                                print(f'[Stream] ts-drift recovery: {key} -> {match}')
+                                print(f'[Stream] recovery: {key} -> {match}')
                                 real_url = generate_presigned_url(match)
                                 rr = urllib.request.urlopen(urllib.request.Request(real_url), timeout=30)
                                 ct = rr.headers.get('Content-Type', 'application/octet-stream')
@@ -5082,11 +5105,11 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                                     if not chunk:
                                         break
                                     self.wfile.write(chunk)
-                                print(f'[Stream] ts-drift recovery OK for msg {msg_id}')
+                                print(f'[Stream] recovery OK for msg {msg_id}')
                                 return
-                            print(f'[Stream] ts-drift: nenhum objeto no bucket pra msg {msg_id} (prefixo {prefix})')
+                            print(f'[Stream] recovery: nenhum objeto no bucket pra msg {msg_id} (uuids tentados: {uuids})')
                 except Exception as e2:
-                    print(f'[Stream] ts-drift recovery failed: {e2}')
+                    print(f'[Stream] recovery failed: {e2}')
 
             self._send_json({'error': f'HTTP {he.code}: {he.reason}'}, he.code)
 
