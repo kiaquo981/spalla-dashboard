@@ -2427,9 +2427,15 @@ def _descarrego_execute_action(descarrego_id, mode='auto'):
             pass
 
 
-# ===== CUSTOM HTTP SERVER (fix SO_REUSEADDR) =====
-class ReuseAddrHTTPServer(http.server.HTTPServer):
+# ===== CUSTOM HTTP SERVER (fix SO_REUSEADDR + multi-thread) =====
+# ThreadingHTTPServer: cada request roda na sua thread. Sem isso (HTTPServer puro,
+# single-thread) os requests enfileiram e, quando a ficha abre disparando dezenas de
+# /api/media/stream + fetchProfilePictureUrl em paralelo (cada um faz I/O de segundos
+# pro S3/Evolution), os que esperam >15s estouram o timeout do proxy Railway → 502.
+# O trabalho é I/O-bound (download S3, APIs externas), então threading resolve direto.
+class ReuseAddrHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
+    daemon_threads = True
 
 
 # ===== HTTP HANDLER =====
