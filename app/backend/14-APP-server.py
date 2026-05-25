@@ -347,6 +347,41 @@ def s3_put_object(key, body_bytes, content_type='application/octet-stream'):
     return resp.status, resp.read()
 
 
+def s3_list_objects(prefix, max_keys=1000):
+    """Lista keys do bucket Hetzner sob um prefixo (ListObjectsV2, AWS SigV4 header-auth).
+    Retorna lista de keys (strings). Usado pra recuperar mídia cujo timestamp na key
+    divergiu do timestamp da mensagem (o worker nomeia com o ts de processamento, ~1-2s
+    depois) — lista o prefixo e casa pelo message_id."""
+    host = S3_ENDPOINT
+    now = datetime.now(timezone.utc)
+    amz_date = now.strftime('%Y%m%dT%H%M%SZ')
+    datestamp = now.strftime('%Y%m%d')
+    canonical_uri = f'/{S3_BUCKET}/'
+    # Query params em ordem alfabética e URI-encodados (regra do canonical querystring SigV4).
+    canonical_qs = f'list-type=2&max-keys={max_keys}&prefix={urllib.parse.quote(prefix, safe="")}'
+    payload_hash = hashlib.sha256(b'').hexdigest()
+    canonical_headers = f'host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n'
+    signed_headers = 'host;x-amz-content-sha256;x-amz-date'
+    canonical_request = f'GET\n{canonical_uri}\n{canonical_qs}\n{canonical_headers}\n{signed_headers}\n{payload_hash}'
+    credential_scope = f'{datestamp}/{S3_REGION}/s3/aws4_request'
+    string_to_sign = f'AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{hashlib.sha256(canonical_request.encode()).hexdigest()}'
+    kDate = hmac.new(f'AWS4{S3_SECRET_KEY}'.encode(), datestamp.encode(), hashlib.sha256).digest()
+    kRegion = hmac.new(kDate, S3_REGION.encode(), hashlib.sha256).digest()
+    kService = hmac.new(kRegion, b's3', hashlib.sha256).digest()
+    kSigning = hmac.new(kService, b'aws4_request', hashlib.sha256).digest()
+    signature = hmac.new(kSigning, string_to_sign.encode(), hashlib.sha256).hexdigest()
+    authorization = f'AWS4-HMAC-SHA256 Credential={S3_ACCESS_KEY}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}'
+    url = f'https://{host}{canonical_uri}?{canonical_qs}'
+    req = urllib.request.Request(url, method='GET')
+    req.add_header('Host', host)
+    req.add_header('X-Amz-Date', amz_date)
+    req.add_header('X-Amz-Content-SHA256', payload_hash)
+    req.add_header('Authorization', authorization)
+    resp = urllib.request.urlopen(req, timeout=20)
+    body = resp.read().decode('utf-8', errors='replace')
+    return re.findall(r'<Key>(.*?)</Key>', body)
+
+
 # ===== SUPABASE CONNECTION POOL =====
 SUPABASE_HOST = 'knusqfbvhsqworzyhvip.supabase.co'
 _supa_lock = threading.Lock()
@@ -5007,26 +5042,51 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                     print(f'[Stream] Fallback URL also failed: {fb_err}')
 
             if he.code in [403, 404]:
-                print(f'[Stream] Key not found: {key}, status {he.code}. Attempting to discover correct UUID...')
+                # Recuperação por ts-drift: o worker nomeia o arquivo com o timestamp de
+                # processamento (1-2s após a mensagem), mas o frontend reconstrói a key com o
+                # timestamp da MENSAGEM → key não bate por segundos → 404. Aqui listamos o
+                # prefixo `evolution-api/{uuid}/{chatId}/{type}/` e casamos pelo message_id
+                # (a parte após o `_` no filename), servindo o arquivo real do bucket.
                 try:
-                    # Extract parts from original key
                     parts = key.split('/')
-                    if len(parts) >= 3:
-                        chat_id = parts[1]  # The wrong instanceId
-                        remote_jid = parts[2]  # The chatId
-                        message_type = parts[3] if len(parts) > 3 else 'audioMessage'
-
-                        # Try to find correct instanceId by listing bucket
-                        # Build list URL
-                        list_url = f'https://{S3_ENDPOINT}/{S3_BUCKET}/?prefix=evolution-api/&delimiter=/'
-                        presigned_list = generate_presigned_url('evolution-api/')
-
-                        # For now, just respond with helpful debug info
-                        print(f'[Stream] Parts: chat_id={chat_id}, remote_jid={remote_jid}, message_type={message_type}')
-                        self._send_json({'error': f'File not found at {key}. May need UUID discovery.'}, 404)
-                        return
+                    # key esperada: evolution-api/{uuid}/{chatId}/{type}/{ts}_{msgId}.{ext}
+                    if len(parts) >= 5:
+                        filename = parts[-1]
+                        m = re.match(r'^\d+_(.+)\.([^.]+)$', filename)
+                        if m:
+                            msg_id = m.group(1)
+                            prefix = '/'.join(parts[:-1]) + '/'
+                            candidates = s3_list_objects(prefix, max_keys=1000)
+                            match = None
+                            for cand in candidates:
+                                cfn = cand.split('/')[-1]
+                                cm = re.match(r'^\d+_(.+)\.([^.]+)$', cfn)
+                                if cm and cm.group(1) == msg_id:
+                                    match = cand
+                                    break
+                            if match and match != key:
+                                print(f'[Stream] ts-drift recovery: {key} -> {match}')
+                                real_url = generate_presigned_url(match)
+                                rr = urllib.request.urlopen(urllib.request.Request(real_url), timeout=30)
+                                ct = rr.headers.get('Content-Type', 'application/octet-stream')
+                                cl = rr.headers.get('Content-Length')
+                                self.send_response(200)
+                                self.send_header('Content-Type', ct)
+                                if cl:
+                                    self.send_header('Content-Length', cl)
+                                self.send_header('Access-Control-Allow-Origin', self._get_cors_origin())
+                                self.send_header('Cache-Control', 'public, max-age=3600')
+                                self.end_headers()
+                                while True:
+                                    chunk = rr.read(8192)
+                                    if not chunk:
+                                        break
+                                    self.wfile.write(chunk)
+                                print(f'[Stream] ts-drift recovery OK for msg {msg_id}')
+                                return
+                            print(f'[Stream] ts-drift: nenhum objeto no bucket pra msg {msg_id} (prefixo {prefix})')
                 except Exception as e2:
-                    print(f'[Stream] Discovery error: {e2}')
+                    print(f'[Stream] ts-drift recovery failed: {e2}')
 
             self._send_json({'error': f'HTTP {he.code}: {he.reason}'}, he.code)
 
