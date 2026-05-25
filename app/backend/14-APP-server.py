@@ -347,6 +347,41 @@ def s3_put_object(key, body_bytes, content_type='application/octet-stream'):
     return resp.status, resp.read()
 
 
+def s3_list_objects(prefix, max_keys=1000):
+    """Lista keys do bucket Hetzner sob um prefixo (ListObjectsV2, AWS SigV4 header-auth).
+    Retorna lista de keys (strings). Usado pra recuperar mídia cujo timestamp na key
+    divergiu do timestamp da mensagem (o worker nomeia com o ts de processamento, ~1-2s
+    depois) — lista o prefixo e casa pelo message_id."""
+    host = S3_ENDPOINT
+    now = datetime.now(timezone.utc)
+    amz_date = now.strftime('%Y%m%dT%H%M%SZ')
+    datestamp = now.strftime('%Y%m%d')
+    canonical_uri = f'/{S3_BUCKET}/'
+    # Query params em ordem alfabética e URI-encodados (regra do canonical querystring SigV4).
+    canonical_qs = f'list-type=2&max-keys={max_keys}&prefix={urllib.parse.quote(prefix, safe="")}'
+    payload_hash = hashlib.sha256(b'').hexdigest()
+    canonical_headers = f'host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n'
+    signed_headers = 'host;x-amz-content-sha256;x-amz-date'
+    canonical_request = f'GET\n{canonical_uri}\n{canonical_qs}\n{canonical_headers}\n{signed_headers}\n{payload_hash}'
+    credential_scope = f'{datestamp}/{S3_REGION}/s3/aws4_request'
+    string_to_sign = f'AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{hashlib.sha256(canonical_request.encode()).hexdigest()}'
+    kDate = hmac.new(f'AWS4{S3_SECRET_KEY}'.encode(), datestamp.encode(), hashlib.sha256).digest()
+    kRegion = hmac.new(kDate, S3_REGION.encode(), hashlib.sha256).digest()
+    kService = hmac.new(kRegion, b's3', hashlib.sha256).digest()
+    kSigning = hmac.new(kService, b'aws4_request', hashlib.sha256).digest()
+    signature = hmac.new(kSigning, string_to_sign.encode(), hashlib.sha256).hexdigest()
+    authorization = f'AWS4-HMAC-SHA256 Credential={S3_ACCESS_KEY}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}'
+    url = f'https://{host}{canonical_uri}?{canonical_qs}'
+    req = urllib.request.Request(url, method='GET')
+    req.add_header('Host', host)
+    req.add_header('X-Amz-Date', amz_date)
+    req.add_header('X-Amz-Content-SHA256', payload_hash)
+    req.add_header('Authorization', authorization)
+    resp = urllib.request.urlopen(req, timeout=20)
+    body = resp.read().decode('utf-8', errors='replace')
+    return re.findall(r'<Key>(.*?)</Key>', body)
+
+
 # ===== SUPABASE CONNECTION POOL =====
 SUPABASE_HOST = 'knusqfbvhsqworzyhvip.supabase.co'
 _supa_lock = threading.Lock()
@@ -4983,9 +5018,86 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             print(f'[Stream] Successfully streamed {key}')
 
         except urllib.error.HTTPError as he:
-            # If 403/404, try fallback URL (temporary WhatsApp URL)
+            # ORDEM CRÍTICA: o recovery do BUCKET vem ANTES do fallback CDN. A URL CDN do
+            # WhatsApp (mmg.whatsapp.net) frequentemente responde 200 com bytes CRIPTOGRAFADOS
+            # (.enc) que NÃO são uma imagem/áudio renderizável — se o fallback rodasse primeiro,
+            # serviria esse lixo cifrado e a mídia apareceria quebrada, mesmo havendo o arquivo
+            # bom e decifrado no bucket. Então: bucket primeiro (durável e correto), CDN por último.
+            if he.code in [403, 404]:
+                # Recuperação por ts-drift + UUID. Duas causas de 404 numa key reconstruída
+                # pelo frontend:
+                #   (1) ts-drift: o worker nomeia o arquivo com o timestamp de PROCESSAMENTO
+                #       (~1-2s após a msg), mas o frontend usa o timestamp da MENSAGEM.
+                #   (2) UUID errado: a mídia foi salva sob o UUID da instância DONA do grupo,
+                #       mas o frontend pode reconstruir com outro UUID (cache miss / genérico).
+                # Casa pelo message_id (ignorando ts e extensão) dentro do prefixo
+                # `evolution-api/{uuid}/{chatId}/{type}/`, tentando o UUID da key E o UUID
+                # resolvido via RPC resolve_instance_for_group(chatId).
+                try:
+                    parts = key.split('/')
+                    # key esperada: evolution-api/{uuid}/{chatId}/{type}/{ts}_{msgId}.{ext}
+                    if len(parts) >= 5:
+                        m = re.match(r'^\d+_(.+)\.([^.]+)$', parts[-1])
+                        if m:
+                            msg_id = m.group(1)
+                            key_uuid = parts[1]
+                            chat_id = parts[2]
+                            msg_type = parts[3]
+
+                            # UUIDs candidatos: o da key + o(s) resolvido(s) pra esse grupo.
+                            uuids = [key_uuid]
+                            try:
+                                rpc = supabase_request('POST', 'rpc/resolve_instance_for_group',
+                                                       {'p_group_jid': chat_id})
+                                rows = rpc.json() if hasattr(rpc, 'json') else None
+                                if isinstance(rows, list):
+                                    for r in rows:
+                                        u = r.get('instance_uuid')
+                                        if u and u not in uuids:
+                                            uuids.append(u)
+                            except Exception as ru:
+                                print(f'[Stream] resolve uuid via RPC falhou: {ru}')
+
+                            match = None
+                            for u in uuids:
+                                prefix = f'evolution-api/{u}/{chat_id}/{msg_type}/'
+                                for cand in s3_list_objects(prefix, max_keys=1000):
+                                    cm = re.match(r'^\d+_(.+)\.([^.]+)$', cand.split('/')[-1])
+                                    if cm and cm.group(1) == msg_id:
+                                        match = cand
+                                        break
+                                if match:
+                                    break
+
+                            if match and match != key:
+                                print(f'[Stream] recovery: {key} -> {match}')
+                                real_url = generate_presigned_url(match)
+                                rr = urllib.request.urlopen(urllib.request.Request(real_url), timeout=30)
+                                ct = rr.headers.get('Content-Type', 'application/octet-stream')
+                                cl = rr.headers.get('Content-Length')
+                                self.send_response(200)
+                                self.send_header('Content-Type', ct)
+                                if cl:
+                                    self.send_header('Content-Length', cl)
+                                self.send_header('Access-Control-Allow-Origin', self._get_cors_origin())
+                                self.send_header('Cache-Control', 'public, max-age=3600')
+                                self.end_headers()
+                                while True:
+                                    chunk = rr.read(8192)
+                                    if not chunk:
+                                        break
+                                    self.wfile.write(chunk)
+                                print(f'[Stream] recovery OK for msg {msg_id}')
+                                return
+                            print(f'[Stream] recovery: nenhum objeto no bucket pra msg {msg_id} (uuids tentados: {uuids})')
+                except Exception as e2:
+                    print(f'[Stream] recovery failed: {e2}')
+
+            # Fallback CDN (último recurso): só chega aqui se o bucket NÃO tinha o arquivo.
+            # Serve a URL temporária do WhatsApp — pode estar expirada ou cifrada, mas é a
+            # única chance pra mídia que nunca subiu pro bucket.
             if he.code in [403, 404] and fallback_url:
-                print(f'[Stream] S3 key not found: {key}. Trying fallback URL...')
+                print(f'[Stream] bucket sem match pra {key}. Tentando fallback CDN...')
                 try:
                     fb_req = urllib.request.Request(fallback_url)
                     fb_resp = urllib.request.urlopen(fb_req, timeout=30)
@@ -5005,28 +5117,6 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                     return
                 except Exception as fb_err:
                     print(f'[Stream] Fallback URL also failed: {fb_err}')
-
-            if he.code in [403, 404]:
-                print(f'[Stream] Key not found: {key}, status {he.code}. Attempting to discover correct UUID...')
-                try:
-                    # Extract parts from original key
-                    parts = key.split('/')
-                    if len(parts) >= 3:
-                        chat_id = parts[1]  # The wrong instanceId
-                        remote_jid = parts[2]  # The chatId
-                        message_type = parts[3] if len(parts) > 3 else 'audioMessage'
-
-                        # Try to find correct instanceId by listing bucket
-                        # Build list URL
-                        list_url = f'https://{S3_ENDPOINT}/{S3_BUCKET}/?prefix=evolution-api/&delimiter=/'
-                        presigned_list = generate_presigned_url('evolution-api/')
-
-                        # For now, just respond with helpful debug info
-                        print(f'[Stream] Parts: chat_id={chat_id}, remote_jid={remote_jid}, message_type={message_type}')
-                        self._send_json({'error': f'File not found at {key}. May need UUID discovery.'}, 404)
-                        return
-                except Exception as e2:
-                    print(f'[Stream] Discovery error: {e2}')
 
             self._send_json({'error': f'HTTP {he.code}: {he.reason}'}, he.code)
 

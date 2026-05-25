@@ -3742,18 +3742,26 @@ function operon() {
           .limit(100);
 
         let interactions = [];
-        // Build team member name set for matching
+        // Detecção de equipe: sinal PRIMÁRIO = whatsapp_jid (número) do membro em spalla_members,
+        // que bate com sender_id da mensagem — à prova de falha (independe do nome exibido no WA).
+        // Name-match é só fallback pra membros sem whatsapp_jid cadastrado. Antes, name-match
+        // sozinho perdia membros cujo nome no WhatsApp difere do cadastro (ex.: "Hugo Nicchio" vs "Hugo").
+        const teamJids = new Set();
         const teamNames = new Set();
         (this.data.members || []).forEach(m => {
+          if (m.whatsapp_jid) teamJids.add(String(m.whatsapp_jid).toLowerCase());
           if (m.nome_curto) teamNames.add(m.nome_curto.toLowerCase());
           if (m.nome_completo) teamNames.add(m.nome_completo.toLowerCase());
         });
+        const _norm = (jid) => String(jid || '').toLowerCase();
+        // Extrai só o número (antes do @) pra comparar mesmo com sufixos diferentes (@s.whatsapp.net etc).
+        const _phone = (jid) => _norm(jid).split('@')[0];
+        const teamPhones = new Set([...teamJids].map(_phone));
 
         if (dbMsgs?.length) {
           usedSupabase = true;
-          // Filtra tipos do WhatsApp que NÃO têm conteúdo visível pro humano —
-          // sem isso aparecem bolhas vazias na ficha (reactionMessage = reação
-          // a outra msg; secretEncryptedMessage = criptografada, indecifrável;
+          // Tipos do WhatsApp sem conteúdo visível pro humano — sem filtrar viram bolhas vazias
+          // (reactionMessage = reação a outra msg; secretEncryptedMessage = criptografada;
           // protocolMessage / senderKeyDistributionMessage = handshake interno do WA).
           const INVISIBLE_TYPES = new Set([
             'reactionMessage', 'secretEncryptedMessage',
@@ -3762,25 +3770,22 @@ function operon() {
           interactions = dbMsgs.reverse()
             .filter(msg => !INVISIBLE_TYPES.has(msg.type))
             .map(msg => {
-            // Equipe = sender_name bate com algum membro cadastrado em `members`.
-            // (A coluna `is_from_team` em whatsapp_messages NÃO existe — sinal autoritativo
-            // de fromMe não chega no banco hoje. Name-match é o que temos.)
+            // Equipe: 1º por número (whatsapp_jid vs sender_id) — autoritativo; 2º por nome (fallback).
             const senderLower = (msg.sender_name || '').toLowerCase();
-            const isTeam = teamNames.has(senderLower) ||
+            const isTeam = teamPhones.has(_phone(msg.sender_id)) ||
+              teamNames.has(senderLower) ||
               [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower));
             // Normaliza o tipo cru do WA ('audioMessage','imageMessage','conversation',
             // 'extendedTextMessage','ptt'...) pro que o template espera: text/audio/image/video/document.
             const rawType = (msg.type || 'text').replace('Message', '').toLowerCase();
-            // sticker não tem branch dedicado no template → renderiza como texto '[Sticker]'.
             const contentType = rawType === 'ptt' ? 'audio'
               : ['audio', 'image', 'video', 'document'].includes(rawType) ? rawType
               : 'text';
             const isMedia = contentType !== 'text';
-            // Mídia: reusa o MESMO pipeline do chat completo (loadWaMedia), que resolve o
-            // UUID da instância Evolution dona do grupo, prioriza media_storage_key (Hetzner)
-            // e cai no fallback CDN. Popula waMediaUrls[message_id] de forma reativa — quando
-            // o UUID resolve em background, a URL se corrige sozinha na re-render. Sem o UUID
-            // certo a S3 key não bate e o áudio fica mudo.
+            // Mídia: reusa o MESMO pipeline do chat completo (loadWaMedia), que resolve o UUID
+            // da instância Evolution dona do grupo, prioriza media_storage_key (Hetzner) e cai no
+            // fallback CDN. Popula waMediaUrls[message_id] de forma reativa. Sem o UUID certo a
+            // S3 key não bate e o áudio fica mudo.
             let mediaUrl = null;
             if (isMedia) {
               mediaUrl = this.loadWaMedia(this._waDbToEvolutionFormat(msg)) || null;
@@ -4877,10 +4882,9 @@ function operon() {
       return `${CONFIG.API_BASE}/api/media/stream?key=${encodeURIComponent(url)}`;
     },
 
-    // URL de mídia da ficha. Prioriza o cache reativo waMediaUrls (preenchido por
-    // loadWaMedia no loader, com o UUID da instância já resolvido) e cai na URL inicial
-    // calculada no carregamento. Como waMediaUrls é reativo, quando o UUID resolve em
-    // background o <audio>/<img> se atualiza sozinho.
+    // URL de mídia da ficha. Prioriza o cache reativo waMediaUrls (preenchido por loadWaMedia
+    // no loader, já com o UUID da instância resolvido) e cai na URL inicial. Como waMediaUrls
+    // é reativo, quando o UUID resolve em background o <audio>/<img> se atualiza sozinho.
     waDetailMedia(msg) {
       if (!msg) return '';
       return (this.waMediaUrls && this.waMediaUrls[msg.message_id]) || msg.media_url || '';
