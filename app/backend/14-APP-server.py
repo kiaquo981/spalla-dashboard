@@ -275,7 +275,11 @@ def generate_presigned_url(key, expires=3600):
     canonical_headers = f'host:{host}\n'
     signed_headers = 'host'
 
-    payload_hash = hashlib.sha256(b'').hexdigest()
+    # Presigned URL (querystring auth): o payload_hash TEM que ser 'UNSIGNED-PAYLOAD',
+    # não o sha256 de corpo vazio. Quem consome a URL não assina o corpo, então o
+    # servidor (Ceph/RGW da Hetzner) recalcula a assinatura esperando UNSIGNED-PAYLOAD.
+    # Com sha256('') dá 403 SignatureDoesNotMatch (validado contra o S3 real 25/05).
+    payload_hash = 'UNSIGNED-PAYLOAD'
 
     canonical_request = f'{method}\n{canonical_uri}\n{canonical_querystring}\n{canonical_headers}\n{signed_headers}\n{payload_hash}'
 
