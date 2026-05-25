@@ -1277,6 +1277,24 @@ img { max-width: 100%; display: block; }
 .wa-bubble__sender { font-weight: 600; font-size: var(--text-xs); color: var(--brand-600); margin-bottom: 2px; }
 .wa-bubble__text { color: var(--neutral-800); word-break: break-word; }
 .wa-bubble__media { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* Player de áudio custom (waveform) — layout compacto horizontal estilo WhatsApp.
+   Sem este bloco o waveform renderiza sem altura limitada e a bolha estica num
+   retângulo verde gigante vazio. Usado na ficha do mentorado E no chat completo. */
+.wa-audio { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(0,0,0,0.05); border-radius: 10px; max-width: 320px; min-width: 200px; }
+.wa-audio__play { flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; border: none; background: #25d366; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.wa-audio__play:hover { background: #1faa52; }
+.wa-audio__waveform { display: flex; align-items: center; gap: 2px; height: 32px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.wa-audio__bar { width: 3px; flex: 0 0 3px; min-height: 3px; background: rgba(0,0,0,0.25); border-radius: 2px; cursor: pointer; }
+.wa-audio__bar--played { background: #25d366; }
+.wa-audio__time { flex-shrink: 0; font-size: 11px; color: var(--neutral-500); min-width: 30px; text-align: right; }
+.wa-audio__speed { flex-shrink: 0; font-size: 11px; font-weight: 600; border: none; background: rgba(0,0,0,0.08); border-radius: 10px; padding: 2px 7px; cursor: pointer; color: var(--neutral-600); }
+.wa-audio__speed:hover { background: rgba(0,0,0,0.15); }
+.wa-bubble--me .wa-audio { background: rgba(0,0,0,0.06); }
+/* O <audio> nativo é só backup — fica oculto; o player custom acima é o padrão. */
+.wa-audio--legacy { display: none; }
+body[data-wa-audio="legacy"] .wa-audio { display: none; }
+body[data-wa-audio="legacy"] .wa-audio--legacy { display: block; }
 .wa-bubble__media audio,
 .wa-bubble__media video { width: 100%; border-radius: var(--r-md); background: var(--neutral-100); }
 .wa-bubble__media img { width: 100%; border-radius: var(--r-md); }
