@@ -5018,29 +5018,11 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             print(f'[Stream] Successfully streamed {key}')
 
         except urllib.error.HTTPError as he:
-            # If 403/404, try fallback URL (temporary WhatsApp URL)
-            if he.code in [403, 404] and fallback_url:
-                print(f'[Stream] S3 key not found: {key}. Trying fallback URL...')
-                try:
-                    fb_req = urllib.request.Request(fallback_url)
-                    fb_resp = urllib.request.urlopen(fb_req, timeout=30)
-                    ct = fb_resp.headers.get('Content-Type', 'application/octet-stream')
-                    cl = fb_resp.headers.get('Content-Length')
-                    self.send_response(200)
-                    self.send_header('Content-Type', ct)
-                    if cl: self.send_header('Content-Length', cl)
-                    self.send_header('Access-Control-Allow-Origin', self._get_cors_origin())
-                    self.send_header('Cache-Control', 'public, max-age=3600')
-                    self.end_headers()
-                    while True:
-                        chunk = fb_resp.read(8192)
-                        if not chunk: break
-                        self.wfile.write(chunk)
-                    print(f'[Stream] Fallback URL worked for {key}')
-                    return
-                except Exception as fb_err:
-                    print(f'[Stream] Fallback URL also failed: {fb_err}')
-
+            # ORDEM CRÍTICA: o recovery do BUCKET vem ANTES do fallback CDN. A URL CDN do
+            # WhatsApp (mmg.whatsapp.net) frequentemente responde 200 com bytes CRIPTOGRAFADOS
+            # (.enc) que NÃO são uma imagem/áudio renderizável — se o fallback rodasse primeiro,
+            # serviria esse lixo cifrado e a mídia apareceria quebrada, mesmo havendo o arquivo
+            # bom e decifrado no bucket. Então: bucket primeiro (durável e correto), CDN por último.
             if he.code in [403, 404]:
                 # Recuperação por ts-drift + UUID. Duas causas de 404 numa key reconstruída
                 # pelo frontend:
@@ -5048,7 +5030,7 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                 #       (~1-2s após a msg), mas o frontend usa o timestamp da MENSAGEM.
                 #   (2) UUID errado: a mídia foi salva sob o UUID da instância DONA do grupo,
                 #       mas o frontend pode reconstruir com outro UUID (cache miss / genérico).
-                # Solução: casar pelo message_id (ignorando ts e extensão) dentro do prefixo
+                # Casa pelo message_id (ignorando ts e extensão) dentro do prefixo
                 # `evolution-api/{uuid}/{chatId}/{type}/`, tentando o UUID da key E o UUID
                 # resolvido via RPC resolve_instance_for_group(chatId).
                 try:
@@ -5110,6 +5092,31 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                             print(f'[Stream] recovery: nenhum objeto no bucket pra msg {msg_id} (uuids tentados: {uuids})')
                 except Exception as e2:
                     print(f'[Stream] recovery failed: {e2}')
+
+            # Fallback CDN (último recurso): só chega aqui se o bucket NÃO tinha o arquivo.
+            # Serve a URL temporária do WhatsApp — pode estar expirada ou cifrada, mas é a
+            # única chance pra mídia que nunca subiu pro bucket.
+            if he.code in [403, 404] and fallback_url:
+                print(f'[Stream] bucket sem match pra {key}. Tentando fallback CDN...')
+                try:
+                    fb_req = urllib.request.Request(fallback_url)
+                    fb_resp = urllib.request.urlopen(fb_req, timeout=30)
+                    ct = fb_resp.headers.get('Content-Type', 'application/octet-stream')
+                    cl = fb_resp.headers.get('Content-Length')
+                    self.send_response(200)
+                    self.send_header('Content-Type', ct)
+                    if cl: self.send_header('Content-Length', cl)
+                    self.send_header('Access-Control-Allow-Origin', self._get_cors_origin())
+                    self.send_header('Cache-Control', 'public, max-age=3600')
+                    self.end_headers()
+                    while True:
+                        chunk = fb_resp.read(8192)
+                        if not chunk: break
+                        self.wfile.write(chunk)
+                    print(f'[Stream] Fallback URL worked for {key}')
+                    return
+                except Exception as fb_err:
+                    print(f'[Stream] Fallback URL also failed: {fb_err}')
 
             self._send_json({'error': f'HTTP {he.code}: {he.reason}'}, he.code)
 
