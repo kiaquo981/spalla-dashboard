@@ -3742,12 +3742,21 @@ function operon() {
           .limit(100);
 
         let interactions = [];
-        // Build team member name set for matching
+        // Detecção de equipe: sinal PRIMÁRIO = whatsapp_jid (número) do membro em spalla_members,
+        // que bate com sender_id da mensagem — à prova de falha (independe do nome exibido no WA).
+        // Name-match é só fallback pra membros sem whatsapp_jid cadastrado. Antes, name-match
+        // sozinho perdia membros cujo nome no WhatsApp difere do cadastro (ex.: "Hugo Nicchio" vs "Hugo").
+        const teamJids = new Set();
         const teamNames = new Set();
         (this.data.members || []).forEach(m => {
+          if (m.whatsapp_jid) teamJids.add(String(m.whatsapp_jid).toLowerCase());
           if (m.nome_curto) teamNames.add(m.nome_curto.toLowerCase());
           if (m.nome_completo) teamNames.add(m.nome_completo.toLowerCase());
         });
+        const _norm = (jid) => String(jid || '').toLowerCase();
+        // Extrai só o número (antes do @) pra comparar mesmo com sufixos diferentes (@s.whatsapp.net etc).
+        const _phone = (jid) => _norm(jid).split('@')[0];
+        const teamPhones = new Set([...teamJids].map(_phone));
 
         if (dbMsgs?.length) {
           usedSupabase = true;
@@ -3761,10 +3770,10 @@ function operon() {
           interactions = dbMsgs.reverse()
             .filter(msg => !INVISIBLE_TYPES.has(msg.type))
             .map(msg => {
-            // Equipe = sender_name bate com algum membro cadastrado em `members`.
-            // (A coluna is_from_team NÃO existe em whatsapp_messages; name-match é o sinal disponível.)
+            // Equipe: 1º por número (whatsapp_jid vs sender_id) — autoritativo; 2º por nome (fallback).
             const senderLower = (msg.sender_name || '').toLowerCase();
-            const isTeam = teamNames.has(senderLower) ||
+            const isTeam = teamPhones.has(_phone(msg.sender_id)) ||
+              teamNames.has(senderLower) ||
               [...teamNames].some(tn => senderLower.includes(tn) || tn.includes(senderLower));
             // Normaliza o tipo cru do WA ('audioMessage','imageMessage','conversation',
             // 'extendedTextMessage','ptt'...) pro que o template espera: text/audio/image/video/document.
