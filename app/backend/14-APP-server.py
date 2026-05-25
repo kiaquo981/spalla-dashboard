@@ -275,7 +275,11 @@ def generate_presigned_url(key, expires=3600):
     canonical_headers = f'host:{host}\n'
     signed_headers = 'host'
 
-    payload_hash = hashlib.sha256(b'').hexdigest()
+    # Presigned URL (querystring auth): o payload_hash TEM que ser 'UNSIGNED-PAYLOAD',
+    # não o sha256 de corpo vazio. Quem consome a URL não assina o corpo, então o
+    # servidor (Ceph/RGW da Hetzner) recalcula a assinatura esperando UNSIGNED-PAYLOAD.
+    # Com sha256('') dá 403 SignatureDoesNotMatch (validado contra o S3 real 25/05).
+    payload_hash = 'UNSIGNED-PAYLOAD'
 
     canonical_request = f'{method}\n{canonical_uri}\n{canonical_querystring}\n{canonical_headers}\n{signed_headers}\n{payload_hash}'
 
@@ -2423,9 +2427,15 @@ def _descarrego_execute_action(descarrego_id, mode='auto'):
             pass
 
 
-# ===== CUSTOM HTTP SERVER (fix SO_REUSEADDR) =====
-class ReuseAddrHTTPServer(http.server.HTTPServer):
+# ===== CUSTOM HTTP SERVER (fix SO_REUSEADDR + multi-thread) =====
+# ThreadingHTTPServer: cada request roda na sua thread. Sem isso (HTTPServer puro,
+# single-thread) os requests enfileiram e, quando a ficha abre disparando dezenas de
+# /api/media/stream + fetchProfilePictureUrl em paralelo (cada um faz I/O de segundos
+# pro S3/Evolution), os que esperam >15s estouram o timeout do proxy Railway → 502.
+# O trabalho é I/O-bound (download S3, APIs externas), então threading resolve direto.
+class ReuseAddrHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
+    daemon_threads = True
 
 
 # ===== HTTP HANDLER =====
