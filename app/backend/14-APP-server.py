@@ -382,6 +382,46 @@ def s3_list_objects(prefix, max_keys=1000):
     return re.findall(r'<Key>(.*?)</Key>', body)
 
 
+class _MediaRecoverError(Exception):
+    """Levantada pelo core do recover-binary quando algo falha.
+    Carrega o status HTTP e o payload que o endpoint público deve devolver,
+    permitindo que tanto o handler POST quanto o stream self-healing tratem
+    falhas de forma consistente sem código duplicado."""
+    def __init__(self, status_code, payload):
+        self.status_code = status_code
+        self.payload = payload
+        super().__init__(payload.get('error', f'recover failed (HTTP {status_code})'))
+
+
+def _media_is_encrypted(first_bytes, msg_type):
+    """Verifica se os primeiros bytes batem com o magic number do formato esperado.
+    Se NÃO batem, considera o arquivo CIFRADO (provavelmente .enc do WhatsApp ainda lacrado).
+
+    Usado pelo self-healing stream: quando o bucket entrega bytes que não são o
+    formato esperado pro `msg_type`, o stream dispara o recover-binary inline pra
+    decifrar via Evolution e sobrescrever o arquivo bom no bucket.
+
+    Retorna True se cifrado/desconhecido; False se for um formato válido reconhecível.
+    Tipos sem assinatura conhecida (ex.: sticker raro) retornam False pra evitar
+    falso positivo (não dispara recovery sem necessidade).
+    """
+    if not first_bytes or len(first_bytes) < 4:
+        return False
+    magic = {
+        'audioMessage': (b'OggS', b'fLaC', b'ID3', b'\xff\xfb', b'\xff\xf3', b'\xff\xf2', b'RIFF'),
+        'imageMessage': (b'\xff\xd8\xff', b'\x89PNG', b'GIF8', b'RIFF', b'BM', b'<svg', b'<?xm'),
+        'videoMessage': (b'\x00\x00\x00\x18ftyp', b'\x00\x00\x00\x1cftyp', b'\x00\x00\x00\x20ftyp',
+                         b'\x00\x00\x00\x14ftyp', b'\x00\x00\x00\x24ftyp', b'RIFF', b'\x1aE\xdf\xa3'),
+        'documentMessage': (b'%PDF', b'PK\x03\x04', b'\xd0\xcf\x11\xe0', b'{\\rtf', b'\xff\xd8\xff',
+                            b'\x89PNG', b'<?xm', b'<htm', b'<!DO'),
+        'stickerMessage': (b'RIFF', b'\x89PNG'),
+    }
+    sigs = magic.get(msg_type)
+    if not sigs:
+        return False  # tipo sem assinatura conhecida — não tenta recovery
+    return not any(first_bytes.startswith(s) for s in sigs)
+
+
 # ===== SUPABASE CONNECTION POOL =====
 SUPABASE_HOST = 'knusqfbvhsqworzyhvip.supabase.co'
 _supa_lock = threading.Lock()
@@ -4995,27 +5035,67 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
 
             # Get content type and size
             content_type = response.headers.get('Content-Type', 'application/octet-stream')
-            content_length = response.headers.get('Content-Length')
+
+            # Self-healing: lê o corpo em memória pra checar magic bytes. Se NÃO bate com
+            # o formato esperado pro msg_type (key/{uuid}/{chatId}/{type}/{ts}_{msgId}.{ext}),
+            # provavelmente o que está no bucket é .enc cifrado do WhatsApp — caso comum
+            # quando algum processo salvou direto do CDN sem passar pelo Evolution
+            # getBase64. Dispara `_recover_media_via_evolution` inline, sobrescreve o
+            # arquivo bom no bucket e serve o conteúdo decifrado.
+            # Cap de 64MB protege contra OOM (mídia WhatsApp ~< 16MB típico).
+            MAX_INLINE = 64 * 1024 * 1024
+            body_bytes = response.read(MAX_INLINE + 1)
+            if len(body_bytes) > MAX_INLINE:
+                # arquivo grande demais pra inspecionar — serve em stream sem self-heal
+                print(f'[Stream] file > {MAX_INLINE} bytes, skip self-heal: {key}')
+                self.send_response(200)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Access-Control-Allow-Origin', self._get_cors_origin())
+                self.send_header('Cache-Control', 'public, max-age=3600')
+                self.end_headers()
+                self.wfile.write(body_bytes)
+                while True:
+                    chunk = response.read(8192)
+                    if not chunk: break
+                    self.wfile.write(chunk)
+                return
+
+            # Extrai msg_type da key pra checar magic bytes do formato esperado
+            parts = key.split('/')
+            msg_type = parts[3] if len(parts) >= 4 else None
+            if msg_type and _media_is_encrypted(body_bytes[:32], msg_type):
+                print(f'[Stream] bytes cifrados detectados em {key} ({msg_type}, {len(body_bytes)} bytes). Disparando recover-binary inline...')
+                fn_match = re.match(r'^\d+_(.+)\.([^.]+)$', parts[-1]) if parts else None
+                if fn_match:
+                    msg_id = fn_match.group(1)
+                    chat_id = parts[2] if len(parts) >= 3 else None
+                    try:
+                        result = self._recover_media_via_evolution(
+                            msg_id,
+                            hints={'chat_id': chat_id, 'type': msg_type},
+                        )
+                        body_bytes = result['binary']
+                        content_type = result['content_type'] or content_type
+                        print(f'[Stream] self-heal OK: {key} -> {result["s3_key"]} ({len(body_bytes)} bytes decifrados)')
+                    except _MediaRecoverError as re_err:
+                        # Recovery falhou (Evolution não tem mais a msg, instance offline, etc).
+                        # Não desespera: ainda serve o cifrado original — o frontend mostra
+                        # quebrado, mas é o mesmo estado de antes (não piorou nada).
+                        print(f'[Stream] self-heal falhou ({re_err.status_code}): {re_err.payload.get("error")}')
+                else:
+                    print(f'[Stream] não foi possível extrair msg_id da key {key} — servindo bytes originais')
 
             # Send response
             self.send_response(200)
             self.send_header('Content-Type', content_type)
-            if content_length:
-                self.send_header('Content-Length', content_length)
+            self.send_header('Content-Length', str(len(body_bytes)))
             # Allow CORS from frontend
             self.send_header('Access-Control-Allow-Origin', self._get_cors_origin())
             self.send_header('Cache-Control', 'public, max-age=3600')
             self.end_headers()
+            self.wfile.write(body_bytes)
 
-            # Stream the file
-            chunk_size = 8192
-            while True:
-                chunk = response.read(chunk_size)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-
-            print(f'[Stream] Successfully streamed {key}')
+            print(f'[Stream] Successfully streamed {key} ({len(body_bytes)} bytes)')
 
         except urllib.error.HTTPError as he:
             # ORDEM CRÍTICA: o recovery do BUCKET vem ANTES do fallback CDN. A URL CDN do
@@ -5124,45 +5204,39 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             print(f'[Stream] Error: {e}')
             self._send_json({'error': str(e)}, 500)
 
-    def _handle_media_recover_binary(self):
-        """POST /api/media/recover-binary
-        Body: { message_id, instance_name?, chat_id?, type?, timestamp? }
-        Recupera binário via Evolution API getBase64FromMediaMessage,
-        upload pro Hetzner S3 e retorna stream URL.
+    def _recover_media_via_evolution(self, message_id, hints=None):
+        """Core do recover-binary: lookup metadados → Evolution getBase64 → upload S3.
 
-        Estratégia:
-          1. Se body incompleto: busca metadados em whatsapp_messages via REST.
-          2. Chama Evolution: POST /chat/getBase64FromMediaMessage/{instance}
-             body: {message: {key: {id: msgId, remoteJid: chatId, fromMe: false}}}
-          3. Decode base64, deduz extensão, upload S3 com key padrão Evolution.
-          4. Retorna stream URL pro frontend retentar.
+        Reutilizado pelo endpoint POST `/api/media/recover-binary` E pelo self-healing
+        stream (quando o bucket entrega bytes cifrados, o stream chama isso inline pra
+        decifrar via Evolution e sobrescrever o arquivo bom no bucket — depois serve).
 
-        Auth: aceita JWT (frontend logado) OU X-API-Key (n8n / cron).
+        Args:
+            message_id (str): obrigatório. ID da mensagem WhatsApp.
+            hints (dict|None): pode trazer instance_name, chat_id, type, timestamp,
+                               media_mime_type, instance_uuid. O que faltar é buscado
+                               em whatsapp_messages.
+
+        Returns:
+            dict com chaves: message_id, binary (bytes), s3_key, content_type, meta.
+
+        Raises:
+            _MediaRecoverError(status_code, payload): qualquer falha (Evolution down,
+            metadados incompletos, S3 falhou, etc). O caller decide o que fazer:
+            o endpoint POST devolve esse payload direto; o stream pode cair em fallback.
         """
-        auth = check_auth_any(self.headers)
-        if not auth:
-            self._send_json({'error': 'unauthorized — provide X-API-Key or Bearer JWT'}, 401)
-            return
-        try:
-            length = int(self.headers.get('Content-Length', 0) or 0)
-            raw = self.rfile.read(length).decode('utf-8') if length else '{}'
-            body = json.loads(raw)
-        except Exception as e:
-            self._send_json({'error': f'invalid json: {e}'}, 400)
-            return
-
-        message_id = (body.get('message_id') or '').strip()
+        hints = hints or {}
+        message_id = (message_id or '').strip()
         if not message_id:
-            self._send_json({'error': 'message_id is required'}, 400)
-            return
+            raise _MediaRecoverError(400, {'error': 'message_id is required'})
 
         # Step 1: complete metadata from whatsapp_messages if not provided
         meta = {
-            'instance_name': body.get('instance_name'),
-            'chat_id': body.get('chat_id'),
-            'type': body.get('type'),
-            'timestamp': body.get('timestamp'),
-            'mime': body.get('media_mime_type'),
+            'instance_name': hints.get('instance_name'),
+            'chat_id': hints.get('chat_id'),
+            'type': hints.get('type'),
+            'timestamp': hints.get('timestamp'),
+            'mime': hints.get('media_mime_type'),
         }
         if not (meta['chat_id'] and meta['type'] and meta['timestamp']):
             try:
@@ -5188,11 +5262,11 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                 print(f'[Recover] Supabase lookup failed: {e}')
 
         # Resolve instance_name + instance_uuid via cadeia de fallbacks:
-        #   1. body explícito (caller já sabia)
+        #   1. hints explícito (caller já sabia)
         #   2. resolve_instance_for_group RPC (wa_groups + evolution_instances JOIN)
-        #   3. evolution_instances direto via instance_name (se body só trouxe nome)
+        #   3. evolution_instances direto via instance_name (se hints só trouxe nome)
         #   4. Auto-sync com Evolution API + retry passo 2/3 (UUID stale ou instância nova)
-        meta['instance_uuid'] = body.get('instance_uuid')
+        meta['instance_uuid'] = hints.get('instance_uuid')
         sk = os.environ.get('SUPABASE_SERVICE_KEY', '')
 
         def _resolve_via_group(chat_id):
@@ -5281,11 +5355,10 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         instance = meta['instance_name'] or 'producao002'  # default conhecido
 
         if not meta['chat_id'] or not meta['type'] or not meta['timestamp']:
-            self._send_json({
+            raise _MediaRecoverError(400, {
                 'error': 'incomplete metadata after lookup',
                 'meta': meta,
-            }, 400)
-            return
+            })
 
         # Step 2: chama Evolution
         evo_payload = json.dumps({
@@ -5309,34 +5382,29 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             err_body = ''
             try: err_body = he.read().decode('utf-8')[:500]
             except Exception: pass
-            self._send_json({
+            raise _MediaRecoverError(502, {
                 'error': f'Evolution returned {he.code}',
                 'detail': err_body,
                 'meta': meta,
-            }, 502)
-            return
+            })
         except Exception as e:
-            self._send_json({'error': f'Evolution call failed: {e}', 'meta': meta}, 502)
-            return
+            raise _MediaRecoverError(502, {'error': f'Evolution call failed: {e}', 'meta': meta})
 
         b64 = evo_data.get('base64') or evo_data.get('media') or ''
         if not b64:
-            self._send_json({
+            raise _MediaRecoverError(502, {
                 'error': 'Evolution returned no base64',
                 'evo_response_keys': list(evo_data.keys()) if isinstance(evo_data, dict) else None,
                 'meta': meta,
-            }, 502)
-            return
+            })
 
         try:
             binary = base64.b64decode(b64)
         except Exception as e:
-            self._send_json({'error': f'base64 decode failed: {e}'}, 500)
-            return
+            raise _MediaRecoverError(500, {'error': f'base64 decode failed: {e}'})
 
         if len(binary) == 0:
-            self._send_json({'error': 'empty binary after decode', 'meta': meta}, 502)
-            return
+            raise _MediaRecoverError(502, {'error': 'empty binary after decode', 'meta': meta})
 
         # Step 3: deduz extensão + upload S3
         ext_by_type = {
@@ -5373,21 +5441,57 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         try:
             status, _body = s3_put_object(s3_key, binary, content_type=content_type)
             if status not in (200, 201, 204):
-                self._send_json({'error': f'S3 PUT returned {status}', 's3_key': s3_key}, 500)
-                return
+                raise _MediaRecoverError(500, {'error': f'S3 PUT returned {status}', 's3_key': s3_key})
+        except _MediaRecoverError:
+            raise
         except Exception as e:
-            self._send_json({'error': f'S3 upload failed: {e}', 's3_key': s3_key}, 500)
+            raise _MediaRecoverError(500, {'error': f'S3 upload failed: {e}', 's3_key': s3_key})
+
+        return {
+            'message_id': message_id,
+            'binary': binary,
+            's3_key': s3_key,
+            'content_type': content_type,
+            'meta': meta,
+        }
+
+    def _handle_media_recover_binary(self):
+        """POST /api/media/recover-binary
+        Body: { message_id, instance_name?, chat_id?, type?, timestamp? }
+
+        Wrapper fino: autentica, chama o core `_recover_media_via_evolution`, e
+        devolve JSON com a stream URL. A lógica pesada (Evolution call + S3 upload)
+        vive no core pra ser reutilizada pelo self-healing stream.
+
+        Auth: aceita JWT (frontend logado) OU X-API-Key (n8n / cron).
+        """
+        auth = check_auth_any(self.headers)
+        if not auth:
+            self._send_json({'error': 'unauthorized — provide X-API-Key or Bearer JWT'}, 401)
+            return
+        try:
+            length = int(self.headers.get('Content-Length', 0) or 0)
+            raw = self.rfile.read(length).decode('utf-8') if length else '{}'
+            body = json.loads(raw)
+        except Exception as e:
+            self._send_json({'error': f'invalid json: {e}'}, 400)
             return
 
-        # Step 4: retorna stream URL
+        try:
+            result = self._recover_media_via_evolution(body.get('message_id', ''), hints=body)
+        except _MediaRecoverError as e:
+            self._send_json(e.payload, e.status_code)
+            return
+
+        s3_key = result['s3_key']
         stream_url = f'/api/media/stream?key={urllib.parse.quote(s3_key, safe="")}'
         self._send_json({
             'recovered': True,
-            'message_id': message_id,
-            'bytes': len(binary),
+            'message_id': result['message_id'],
+            'bytes': len(result['binary']),
             's3_key': s3_key,
             'stream_url': stream_url,
-            'mime': content_type,
+            'mime': result['content_type'],
         })
 
     def _handle_media_ingest_from_url(self):
