@@ -4637,6 +4637,27 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             result['clickup'] = cu_result
             if cu_result.get('task_id'):
                 print(f"[Schedule] ClickUp task criada: {cu_result['task_url']}")
+                # Marca o gcal_event_id como ja sincronizado pra que o cron
+                # /api/cron/sync-calendar-to-clickup nao re-crie a task na
+                # proxima varredura (09:00 e 18:00 BRT). Sem esse log o cron
+                # acha o evento "novo" e duplica.
+                eid = (gcal_result or {}).get('event_id', '') if isinstance(gcal_result, dict) else ''
+                if eid:
+                    try:
+                        _log_cron_sync(
+                            gcal_event_id=eid,
+                            summary=topic,
+                            organizer=(auth.get('email') or auth.get('label') or GCAL_IMPERSONATE or ''),
+                            mentee_name=mentorado_nome,
+                            list_id=cu_result.get('list_id'),
+                            tipo=tipo,
+                            task_id=cu_result.get('task_id'),
+                            task_url=cu_result.get('task_url'),
+                            status='synced',
+                            status_reason='created_via_spalla_schedule',
+                        )
+                    except Exception as e:
+                        print(f'[Schedule] _log_cron_sync falhou (nao bloqueia): {e}')
             elif cu_result.get('skipped'):
                 print(f"[Schedule] ClickUp skipped: {cu_result['reason']}")
             else:
