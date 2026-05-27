@@ -1403,14 +1403,21 @@ def _dependency_reactor(completed_task_id, completed_titulo=''):
     return results
 
 
-def supabase_request(method, path, body=None, _retries=3, _backoff=1.0, extra_prefer=None):
+def supabase_request(method, path, body=None, _retries=3, _backoff=1.0, extra_prefer=None, timeout=None):
     """Make a request to Supabase REST API with retry logic and connection pooling.
     Returns SupabaseResponse (supports .status_code, .json(), .text AND dict/list access).
 
     extra_prefer: optional string appended to the default 'Prefer: return=representation'
     header (comma-separated). Example: 'resolution=merge-duplicates' for UPSERT calls
     via ?on_conflict=. Default None preserves the original behavior — additive only,
-    no regression in existing callers. Introduced by E0.S6 (apply_task_snapshot)."""
+    no regression in existing callers. Introduced by E0.S6 (apply_task_snapshot).
+
+    timeout: optional per-request socket timeout (seconds). Default None preserva o
+    timeout do pool (_get_supa_conn() = 15s). Quando passado, força reset do socket
+    timeout antes do request. Útil pra long-running ops (bootstrap, reconcile) que
+    querem fail-fast (ex: timeout=30) ou queries longas (timeout=120). Introduzido
+    por E0.S9 (bootstrap tasks resilience) — sem isso, thread pode pendurar em
+    operações específicas mesmo com pool timeout default."""
     key = SUPABASE_SERVICE_KEY or SUPABASE_ANON_KEY
     if not key:
         return SupabaseResponse({'error': 'Supabase key not configured'}, 500)
@@ -1432,6 +1439,16 @@ def supabase_request(method, path, body=None, _retries=3, _backoff=1.0, extra_pr
         try:
             with _supa_lock:
                 conn = _get_supa_conn()
+                # E0.S9 fix: per-request socket timeout override (fail-fast).
+                # Default pool timeout=15 já existe, mas conn pode ter sido criada
+                # antes e ter socket com timeout None se reconectada. Forçar timeout
+                # por request elimina edge case de hang silencioso.
+                if timeout is not None:
+                    try:
+                        if conn.sock is not None:
+                            conn.sock.settimeout(timeout)
+                    except (AttributeError, OSError):
+                        pass  # socket pode ter sido reaberto; pool default cobre
                 conn.request(method, url, body=data, headers=headers)
                 resp = conn.getresponse()
                 resp_body = resp.read()
