@@ -1,0 +1,62 @@
+{
+  "id": "abc123xyz",
+  "name": "Pipeline Call · Mentorada Camille",
+  "status": {
+    "status": "in progress",
+    "color": "#4194f6",
+    "type": "custom"
+  },
+  "date_created": "1716470000000",
+  "date_updated": "1716480000000",
+  "creator": {
+    "id": 10001,
+    "username": "kaique",
+    "email": "kaique@case.company"
+  },
+  "list": {
+    "id": "987654321",
+    "name": "Mentorados Ativos"
+  },
+  "folder": {
+    "id": "55555",
+    "name": "Cohort 2026-Q2"
+  },
+  "space": {
+    "id": "33333",
+    "name": "Case Pipeline"
+  },
+  "assignees": [
+    {"id": 20001, "username": "river", "email": "river@case.company"},
+    {"id": 20002, "username": "queila", "email": "queila@case.company"},
+    {"id": 20003, "username": "mariza", "email": "mariza@case.company"}
+  ],
+  "watchers": [
+    {"id": 30001, "username": "atlas-bot", "email": "atlas@case.company"},
+    {"id": 30002, "username": "felipe", "email": "felipe@case.company"}
+  ],
+  "tags": [
+    {"name": "alto-ticket", "tag_fg": "#ffffff", "tag_bg": "#7c3aed", "creator": 10001},
+    {"name": "concepcao", "tag_fg": "#ffffff", "tag_bg": "#0ea5e9", "creator": 10001},
+    {"name": "follow-up", "tag_fg": "#000000", "tag_bg": "#fbbf24", "creator": 10001},
+    {"name": "revisao", "tag_fg": "#ffffff", "tag_bg": "#22c55e", "creator": 10001}
+  ],
+  "custom_fields": [
+    {
+      "id": "cf-with-type-001",
+      "name": "Fase da Jornada",
+      "type": "drop_down",
+      "type_config": {
+        "options": [
+          {"id": "opt-1", "name": "concepcao"},
+          {"id": "opt-2", "name": "validacao"}
+        ]
+      },
+      "value": "opt-1"
+    },
+    {
+      "id": "cf-no-type-002",
+      "name": "MQL Bucket",
+      "value": "60k+"
+    }
+  ]
+}
