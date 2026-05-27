@@ -136,6 +136,25 @@ def _emit_text(msg: str, color_code: str | None = None) -> None:
     print(line, flush=True)
 
 
+def _build_auth_headers(token: str) -> dict:
+    """Auto-detecta tipo de token pelo prefix e monta o header correto.
+
+    - `sk_spalla_*` → API key de serviço → header `X-API-Key`
+    - Qualquer outro → tratado como JWT → header `Authorization: Bearer`
+
+    Backend `check_auth_any` aceita ambos os caminhos. API keys (role=admin
+    ou role=integration) NÃO expiram, suportam audit via `last_used_at`, e
+    são revogáveis individualmente — preferidas pra automação de longo prazo.
+    JWTs duram ~1h e exigem refresh — só usar pra fluxos humanos.
+    """
+    headers = {'Content-Type': 'application/json'}
+    if token.startswith('sk_spalla_'):
+        headers['X-API-Key'] = token
+    else:
+        headers['Authorization'] = f'Bearer {token}'
+    return headers
+
+
 def _emit_err(msg: str) -> None:
     """Sempre stderr."""
     print(f'[ERROR] {msg}', file=sys.stderr, flush=True)
@@ -152,10 +171,7 @@ def run_dry_run(base_url: str, token: str, scope: str) -> int:
     Returns exit code.
     """
     url = f'{base_url.rstrip("/")}/api/clickup/admin/bootstrap-full?dry_run=true&scope={scope}'
-    headers = {
-        'Authorization': f'Bearer {token}',
-        'Content-Type': 'application/json',
-    }
+    headers = _build_auth_headers(token)
 
     if _json_mode:
         _emit_jsonl(current_phase='dry_run_start', counters={}, outcome=None,
@@ -196,10 +212,7 @@ def run_bootstrap(base_url: str, token: str, scope: str, interval: int,
 
     Returns exit code conforme AC8.
     """
-    headers = {
-        'Authorization': f'Bearer {token}',
-        'Content-Type': 'application/json',
-    }
+    headers = _build_auth_headers(token)
     start_url = f'{base_url.rstrip("/")}/api/clickup/admin/bootstrap-full?scope={scope}'
 
     # 1. Dispara o job
