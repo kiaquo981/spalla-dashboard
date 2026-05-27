@@ -3008,11 +3008,19 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         god_clickup_sync_state (scope='bootstrap', scope_id=<job_id>) — poll via
         /api/clickup/admin/bootstrap-status?job_id=<uuid>.
 
-        Auth: check_auth_any() (Bearer JWT or X-API-Key). 401 otherwise.
+        Auth: check_auth_any() (Bearer JWT or X-API-Key) + role check. 401/403 otherwise.
+        Aceita role='admin' (JWT do operador admin) ou role='integration' (API key
+        de serviço — preferida pra automação durável, ver Runbook §Service Account).
         """
         auth = check_auth_any(self.headers)
         if not auth:
             self._send_json({'error': 'Unauthorized'}, 401)
+            return
+        if auth.get('role') not in ('admin', 'integration'):
+            self._send_json({
+                'error': 'admin or integration role required',
+                'your_role': auth.get('role'),
+            }, 403)
             return
 
         try:
@@ -3065,10 +3073,19 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         t.start()
 
     def _handle_clickup_admin_bootstrap_status(self):
-        """GET /api/clickup/admin/bootstrap-status?job_id=<uuid> — Current progress."""
+        """GET /api/clickup/admin/bootstrap-status?job_id=<uuid> — Current progress.
+
+        Auth: mesma regra do bootstrap-full — role admin ou integration.
+        """
         auth = check_auth_any(self.headers)
         if not auth:
             self._send_json({'error': 'Unauthorized'}, 401)
+            return
+        if auth.get('role') not in ('admin', 'integration'):
+            self._send_json({
+                'error': 'admin or integration role required',
+                'your_role': auth.get('role'),
+            }, 403)
             return
 
         try:
@@ -7129,9 +7146,11 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json({'error': 'label is required'}, 400)
                 return
             role = body.get('role', 'integration')
-            if role not in ('integration', 'readonly'):
-                self._send_json({'error': 'role must be integration or readonly'}, 400)
+            if role not in ('integration', 'readonly', 'admin'):
+                self._send_json({'error': 'role must be integration, readonly, or admin'}, 400)
                 return
+            # role='admin' só pode ser concedido por outro admin (já validado acima
+            # via payload.get('role') != 'admin'). Self-elevation bloqueada.
 
             raw_key = f'sk_spalla_{secrets.token_hex(24)}'
             key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
