@@ -23,6 +23,10 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
+# E0.S7 — bootstrap async runner (ClickUp Mirror).
+# Imported at module top so the handler can spawn it via threading.Thread.
+from clickup_bootstrap import run_bootstrap  # noqa: E402
+
 try:
     import jwt
 except ImportError:
@@ -2951,6 +2955,109 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             self._send_json({'error': f'Push failed: {e}'}, 500)
 
+    # ===== CLICKUP ADMIN — BOOTSTRAP (E0.S7) =====
+    def _handle_clickup_admin_bootstrap_full(self):
+        """POST /api/clickup/admin/bootstrap-full — Async bootstrap of ClickUp workspace.
+
+        Query params:
+          - dry_run=true|false (default false)
+          - scope=full|structure_only (default full)
+
+        Returns HTTP 202 immediately with {job_id, started_at, estimated_duration_min}
+        and spawns a background thread to run the bootstrap. Progress lives in
+        god_clickup_sync_state (scope='bootstrap', scope_id=<job_id>) — poll via
+        /api/clickup/admin/bootstrap-status?job_id=<uuid>.
+
+        Auth: check_auth_any() (Bearer JWT or X-API-Key). 401 otherwise.
+        """
+        auth = check_auth_any(self.headers)
+        if not auth:
+            self._send_json({'error': 'Unauthorized'}, 401)
+            return
+
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+        except Exception:
+            qs = {}
+        dry_run = (qs.get('dry_run', ['false'])[0] or 'false').lower() == 'true'
+        scope = (qs.get('scope', ['full'])[0] or 'full').lower()
+        if scope not in ('full', 'structure_only'):
+            self._send_json({'error': 'scope must be full or structure_only'}, 400)
+            return
+
+        team_id = (
+            qs.get('team_id', [None])[0]
+            or os.environ.get('CLICKUP_TEAM_ID', '')
+        )
+        if not team_id:
+            self._send_json({'error': 'CLICKUP_TEAM_ID not configured'}, 500)
+            return
+
+        job_id = str(uuid.uuid4())
+        started_at = datetime.now(timezone.utc).isoformat()
+        # Heuristic durations — story §Performance esperada (1h30-2h full)
+        if dry_run:
+            estimated_min = 2
+        elif scope == 'structure_only':
+            estimated_min = 5
+        else:
+            estimated_min = 90
+
+        # Respond 202 BEFORE spawning the thread (AC1 — request thread returns
+        # immediately, processing happens in the background).
+        self._send_json(
+            {'job_id': job_id,
+             'started_at': started_at,
+             'estimated_duration_min': estimated_min},
+            status=202,
+        )
+
+        # daemon=False so the bootstrap thread completes even if Railway sends
+        # SIGTERM mid-flight (graceful shutdown waits up to ~30s). Orphan jobs
+        # — surviving a hard restart — are cleaned up by the E3 cron.
+        t = threading.Thread(
+            target=run_bootstrap,
+            args=(team_id, dry_run, scope, job_id, supabase_request),
+            daemon=False,
+            name=f'bootstrap-{job_id[:8]}',
+        )
+        t.start()
+
+    def _handle_clickup_admin_bootstrap_status(self):
+        """GET /api/clickup/admin/bootstrap-status?job_id=<uuid> — Current progress."""
+        auth = check_auth_any(self.headers)
+        if not auth:
+            self._send_json({'error': 'Unauthorized'}, 401)
+            return
+
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+        except Exception:
+            qs = {}
+        job_id = qs.get('job_id', [None])[0]
+        if not job_id:
+            self._send_json({'error': 'job_id required'}, 400)
+            return
+
+        try:
+            resp = supabase_request(
+                'GET',
+                f"god_clickup_sync_state?scope=eq.bootstrap&scope_id=eq.{job_id}&select=*",
+            )
+        except Exception as e:
+            self._send_json({'error': f'sync_state query failed: {e}'}, 500)
+            return
+
+        rows = resp if isinstance(resp, list) else (
+            resp.json() if hasattr(resp, 'json') else []
+        )
+        if not rows:
+            self._send_json({'error': f'job_id {job_id} not found'}, 404)
+            return
+        self._send_json(rows[0])
+
     # ===== CLICKUP SYNC SUBTASKS =====
     def _handle_clickup_sync_subtasks(self):
         """POST /api/clickup/sync-subtasks — Fetch ClickUp subtasks, upsert into god_task_subtasks"""
@@ -3812,6 +3919,9 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._handle_descarregos_list(_m.group(1))
         elif self.path == '/api/clickup/command-center':
             self._handle_clickup_command_center()
+        elif self.path.startswith('/api/clickup/admin/bootstrap-status'):
+            # E0.S7 — bootstrap progress poll.
+            self._handle_clickup_admin_bootstrap_status()
         # ===== Biblioteca =====
         elif self.path.startswith('/api/biblioteca'):
             self._handle_biblioteca_get()
@@ -3960,6 +4070,9 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._handle_clickup_import_all()
         elif self.path == '/api/clickup/webhook':
             self._handle_clickup_webhook()
+        elif self.path.startswith('/api/clickup/admin/bootstrap-full'):
+            # E0.S7 — async bootstrap; query params dry_run/scope handled in handler.
+            self._handle_clickup_admin_bootstrap_full()
         elif re.match(r'^/api/clickup/push/(.+)$', self.path):
             _m = re.match(r'^/api/clickup/push/(.+)$', self.path)
             self._handle_clickup_push(_m.group(1))
