@@ -1359,18 +1359,26 @@ def _dependency_reactor(completed_task_id, completed_titulo=''):
     return results
 
 
-def supabase_request(method, path, body=None, _retries=3, _backoff=1.0):
+def supabase_request(method, path, body=None, _retries=3, _backoff=1.0, extra_prefer=None):
     """Make a request to Supabase REST API with retry logic and connection pooling.
-    Returns SupabaseResponse (supports .status_code, .json(), .text AND dict/list access)."""
+    Returns SupabaseResponse (supports .status_code, .json(), .text AND dict/list access).
+
+    extra_prefer: optional string appended to the default 'Prefer: return=representation'
+    header (comma-separated). Example: 'resolution=merge-duplicates' for UPSERT calls
+    via ?on_conflict=. Default None preserves the original behavior — additive only,
+    no regression in existing callers. Introduced by E0.S6 (apply_task_snapshot)."""
     key = SUPABASE_SERVICE_KEY or SUPABASE_ANON_KEY
     if not key:
         return SupabaseResponse({'error': 'Supabase key not configured'}, 500)
 
+    prefer = 'return=representation'
+    if extra_prefer:
+        prefer = f"{prefer}, {extra_prefer}"
     headers = {
         'apikey': key,
         'Authorization': f'Bearer {key}',
         'Content-Type': 'application/json',
-        'Prefer': 'return=representation',
+        'Prefer': prefer,
     }
     data = json.dumps(body).encode() if body else None
     url = f'/rest/v1/{path}'
