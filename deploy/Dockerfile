@@ -10,6 +10,14 @@ RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements-rail
 COPY app/backend/14-APP-server.py .
 COPY app/backend/domain/ domain/
 
+# ClickUp Mirror modules (PRs #714-#724 — épico E0)
+# 14-APP-server.py importa clickup_bootstrap no topo → sem esses arquivos
+# o boot do servidor falha com ModuleNotFoundError e Railway marca
+# Healthcheck failure (deploy do PR #725 quebrou por isso).
+COPY app/backend/clickup_client.py .
+COPY app/backend/clickup_apply.py .
+COPY app/backend/clickup_bootstrap.py .
+
 # Copy AI patterns and evaluation scripts
 COPY ai/patterns/ ai/patterns/
 COPY ai/ragas/ ai/ragas/
