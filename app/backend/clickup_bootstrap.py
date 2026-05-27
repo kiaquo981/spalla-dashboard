@@ -461,6 +461,20 @@ def _run_phase(
            event_type='bootstrap_phase_error', source='bootstrap', outcome='error'.
     AC8.2: each failure appends {phase, error_msg, ts} to metadata.errors[].
     """
+    # E0.S9 fix: pre-checkpoint na entrada da fase (observabilidade).
+    # Sem isso, transição entre fases longas (ex: field_defs → tasks) deixava
+    # current_phase congelado no nome ANTERIOR até a fase nova terminar, e
+    # observador externo não conseguia distinguir thread viva (em transição)
+    # vs thread morta. Agora current_phase reflete o que está EXECUTANDO,
+    # não o último que terminou.
+    _upsert_sync_state(
+        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+        current_phase=phase_name, counters=counters,
+        outcome='running',
+        warnings_list=metadata_warnings,
+        errors_list=metadata_errors,
+        _supa_fn=_supa_fn,
+    )
     try:
         result = body()
         # checkpoint after every successful phase
@@ -750,6 +764,8 @@ def run_bootstrap(
             raise RuntimeError(f"clickup_apply unavailable: {ie}")
 
         t_count = 0
+        lists_done = 0
+        total_lists = len(all_lists)
         # Hint to clickup_apply: reuse our injected supa + clickup. The
         # callable must match the apply signature (lambda for _clickup_fn).
         _clickup_lambda = lambda: clickup  # noqa: E731
@@ -787,19 +803,31 @@ def run_bootstrap(
                         # (idempotent re-run will retry). Log + continue.
                         log.warning('apply_task_snapshot(task=%s) failed: %s',
                                     (t.get('id') if isinstance(t, dict) else '?'), te)
-                # Persist counters every 500 tasks (story checkpoint cadence)
-                if t_count and t_count % 500 == 0:
-                    counters['tasks'] = t_count
-                    _upsert_sync_state(
-                        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
-                        current_phase='tasks', counters=counters,
-                        outcome='running',
-                        warnings_list=metadata_warnings,
-                        errors_list=metadata_errors,
-                        _supa_fn=_supa_fn,
-                    )
                 page += 1
+            # E0.S9 fix: checkpoint POR LIST (não por 500 tasks).
+            # Workspace com lists pequenas (~41 tasks/list) nunca atingia o
+            # gate de 500 → nenhum checkpoint intermediário → last_run_at
+            # congelava por minutos. Agora atualiza a cada list (118 ticks
+            # em workspace Allin), nunca passa de ~30s sem update.
+            lists_done += 1
+            counters['tasks'] = t_count
+            counters['lists_processed'] = lists_done
+            counters['lists_total'] = total_lists
+            try:
+                _upsert_sync_state(
+                    job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                    current_phase='tasks', counters=counters,
+                    outcome='running',
+                    warnings_list=metadata_warnings,
+                    errors_list=metadata_errors,
+                    _supa_fn=_supa_fn,
+                )
+            except Exception as ckpt_err:  # noqa: BLE001
+                # Checkpoint failure non-fatal — log e continua.
+                log.warning('checkpoint failed at list %s/%s: %s',
+                            lists_done, total_lists, ckpt_err)
         counters['tasks'] = t_count
+        counters['lists_processed'] = lists_done
         return t_count
 
     _run_phase('tasks', _phase_tasks, job_id=job_id, team_id=team_id,
@@ -813,6 +841,10 @@ def run_bootstrap(
     def _phase_comments_time():
         c_count = 0
         e_count = 0
+        tasks_done = 0
+        total_tasks = len(seen_tasks)
+        # E0.S9 fix: checkpoint a cada 50 tasks processadas (cadence visível).
+        CHECKPOINT_EVERY = 50
         for task in seen_tasks:
             tid = task['clickup_task_id']
             if not tid:
@@ -827,8 +859,27 @@ def run_bootstrap(
                 e_count += _upsert_time_entries(entries, tid, dry_run, _supa_fn)
             except Exception as ve:  # noqa: BLE001
                 log.warning('list_time_entries(task=%s) failed: %s', tid, ve)
+            tasks_done += 1
+            if tasks_done % CHECKPOINT_EVERY == 0 or tasks_done == total_tasks:
+                counters['comments'] = c_count
+                counters['time_entries'] = e_count
+                counters['comments_tasks_processed'] = tasks_done
+                counters['comments_tasks_total'] = total_tasks
+                try:
+                    _upsert_sync_state(
+                        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                        current_phase='comments_time', counters=counters,
+                        outcome='running',
+                        warnings_list=metadata_warnings,
+                        errors_list=metadata_errors,
+                        _supa_fn=_supa_fn,
+                    )
+                except Exception as ckpt_err:  # noqa: BLE001
+                    log.warning('checkpoint failed at task %s/%s: %s',
+                                tasks_done, total_tasks, ckpt_err)
         counters['comments'] = c_count
         counters['time_entries'] = e_count
+        counters['comments_tasks_processed'] = tasks_done
         return c_count + e_count
 
     _run_phase('comments_time', _phase_comments_time,
@@ -841,6 +892,10 @@ def run_bootstrap(
     # =============================================================
     def _phase_attachments_queued():
         a_count = 0
+        tasks_done = 0
+        total_tasks = len(seen_tasks)
+        # E0.S9 fix: checkpoint a cada 50 tasks (cadence visível)
+        CHECKPOINT_EVERY = 50
         for task in seen_tasks:
             tid = task['clickup_task_id']
             for att in (task['attachments'] or []):
@@ -849,7 +904,24 @@ def run_bootstrap(
                 except Exception as ve:  # noqa: BLE001
                     log.warning('_queue_attachment(task=%s, att=%s) failed: %s',
                                 tid, (att.get('id') if isinstance(att, dict) else '?'), ve)
+            tasks_done += 1
+            if tasks_done % CHECKPOINT_EVERY == 0 or tasks_done == total_tasks:
+                counters['attachments'] = a_count
+                counters['attachments_tasks_processed'] = tasks_done
+                try:
+                    _upsert_sync_state(
+                        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                        current_phase='attachments_queued', counters=counters,
+                        outcome='running',
+                        warnings_list=metadata_warnings,
+                        errors_list=metadata_errors,
+                        _supa_fn=_supa_fn,
+                    )
+                except Exception as ckpt_err:  # noqa: BLE001
+                    log.warning('checkpoint failed at task %s/%s: %s',
+                                tasks_done, total_tasks, ckpt_err)
         counters['attachments'] = a_count
+        counters['attachments_tasks_processed'] = tasks_done
         return a_count
 
     _run_phase('attachments_queued', _phase_attachments_queued,
