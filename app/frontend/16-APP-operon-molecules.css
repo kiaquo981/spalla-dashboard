@@ -2359,3 +2359,45 @@
 .op-cc-page .bento-card__body {
   padding: 0 var(--sp-5, 1.25rem) var(--sp-5, 1.25rem) !important;
 }
+
+/* ================================================================
+   FIX v20: cards vazios não devem ocupar full-height
+   Problema v19: min-height 12rem/16rem forçava cards empty-state
+   a parecer GIGANTES (Pendências WA vazia, Activity Recente vazia).
+   Bento-card--full + altura forçada = "card indo do começo ao fim"
+   ================================================================ */
+
+/* OVERRIDE v19: remover min-height forçado — deixar conteúdo definir altura */
+.op-cc-page .bento-card {
+  min-height: auto !important;
+  height: auto !important;
+}
+
+/* Hero cards: altura natural; só Sprint Hero precisa ser mais alto via conteúdo interno */
+.op-cc-page .bento-card--hero {
+  min-height: auto !important;
+}
+
+/* Sprint Hero mantém respiro (conteúdo grande não fica espremido) */
+.op-cc-page .bento-card.bento-card--hero:has(.op-cc-sprint-hero) {
+  min-height: 14rem !important;
+}
+
+/* Empty states: padding compacto + tamanho menor de texto */
+.op-cc-page .bento-card [x-show*="!ccWaPendencias"],
+.op-cc-page .bento-card [x-show*="length === 0"],
+.op-cc-page .bento-card [x-show*="!.*\\.length"] {
+  padding: var(--sp-4, 1rem) !important;
+  font-size: var(--text-xs, 0.75rem) !important;
+}
+
+/* Activity feed quando vazia: card fica baixinho */
+.op-cc-page .bento-card:has([x-show="ccRecentActivity().length"][style*="display: none"]) {
+  min-height: 6rem !important;
+}
+
+/* Garantir que body do bento-card colapsa quando filhos estão escondidos */
+.op-cc-page .bento-card__body:empty,
+.op-cc-page .bento-card__body > div[x-show][style*="display: none"]:only-child {
+  display: none !important;
+}
