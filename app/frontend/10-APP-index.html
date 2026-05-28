@@ -10,7 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='45' fill='%236366f1'/%3E%3Ctext x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='56' fill='white' font-family='system-ui,sans-serif' font-weight='700'%3EO%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="14-APP-operon-tokens.css?v=3">
   <link rel="stylesheet" href="15-APP-operon-atoms.css?v=3">
-  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=16">
+  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=17">
   <link rel="stylesheet" href="17-APP-operon-utilities.css?v=2">
   <link rel="stylesheet" href="18-APP-operon-bridge.css?v=1">
   <link rel="stylesheet" href="13-APP-styles.css?v=224">
@@ -1279,8 +1279,8 @@
 
               </div>
             </div>
-            <!-- CC V2: ALERTAS ONBOARDING ATRASADO -->
-            <div class="bento-card bento-card--half" x-show="ccAlertasEtapaAtrasada().length" style="height:auto;min-height:10rem">
+            <!-- CC V2: ALERTAS ONBOARDING ATRASADO (HIDDEN - duplicacao de sinal com Board) -->
+            <div class="bento-card bento-card--half op-cc-section-legacy" x-show="ccAlertasEtapaAtrasada().length" style="height:auto;min-height:10rem">
               <div class="bento-card__header">
                 <span class="bento-card__title">Onboarding Atrasado</span>
                 <span class="badge badge--danger badge--sm" x-text="ccAlertasEtapaAtrasada().length"></span>
@@ -1298,8 +1298,8 @@
               </div>
             </div>
 
-            <!-- CC V2: DOSSIÊS GARGALADOS -->
-            <div class="bento-card bento-card--half" style="height:auto;min-height:12rem">
+            <!-- CC V2: DOSSIÊS GARGALADOS (HIDDEN - duplicacao de sinal com Board) -->
+            <div class="bento-card bento-card--half op-cc-section-legacy" style="height:auto;min-height:12rem">
               <div class="bento-card__header">
                 <span class="bento-card__title">Dossiês Gargalados</span>
                 <span class="badge badge--danger badge--sm" x-show="ccDossiesGargalados().length" x-text="ccDossiesGargalados().length"></span>
@@ -1318,8 +1318,8 @@
               </div>
             </div>
 
-            <!-- CC V2: MENTORADOS SEM CALL -->
-            <div class="bento-card bento-card--half" style="height:auto;min-height:12rem">
+            <!-- CC V2: MENTORADOS SEM CALL (HIDDEN - duplicacao de sinal com Board) -->
+            <div class="bento-card bento-card--half op-cc-section-legacy" style="height:auto;min-height:12rem">
               <div class="bento-card__header">
                 <span class="bento-card__title">Sem Call há +14 dias</span>
                 <span class="badge badge--warning badge--sm" x-show="ccMentoradosSemCall().length" x-text="ccMentoradosSemCall().length"></span>
