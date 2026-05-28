@@ -1409,3 +1409,129 @@
   pointer-events: none;
   z-index: 2;
 }
+
+
+/* ================================================================
+   DOSSIE TRACKS — mini-avatar do responsavel (fase 4b)
+   ================================================================ */
+.op-cc-ds-assignee {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--brand-600, #6d6340);
+  color: #fff;
+  font-size: 9px;
+  font-weight: var(--fw-bold, 700);
+  text-transform: uppercase;
+  flex-shrink: 0;
+  border: 1.5px solid #fff;
+  box-shadow: var(--shadow-xs, 0 1px 2px rgba(0,0,0,0.05));
+  cursor: help;
+}
+/* Cor por consultor (matching chip de filtro consultor da fase 4c futura) */
+.op-cc-ds-assignee--kaique { background: var(--brand-600, #6d6340); }
+.op-cc-ds-assignee--gobbi  { background: var(--accent-600, #b85a2d); }
+.op-cc-ds-assignee--queila { background: var(--info, #3a7ca5); }
+.op-cc-ds-assignee--empty  { background: var(--neutral-300, #d1cec4); color: var(--neutral-600, #5a564c); border-style: dashed; }
+
+
+/* ================================================================
+   SPRINT TIMELINE — iniciativas detalhadas (fase 4b)
+   Renderiza quando sprint.iniciativas existe (frontend-first).
+   Quando backend popular o campo, substitui as tags chapadas.
+   ================================================================ */
+.op-cc-sprint-card__inits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2, 0.5rem);
+  padding-top: var(--sp-2, 0.5rem);
+  border-top: 1px dashed var(--cream-400, #d4d0c3);
+  margin-top: var(--sp-1, 0.25rem);
+}
+.op-cc-sprint-card__inits-label {
+  font-size: 9px;
+  font-weight: var(--fw-bold, 700);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps, 0.08em);
+  color: var(--neutral-500, #757165);
+}
+.op-cc-sprint-init {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--cream-300, #e6e3da);
+  border-radius: var(--r-sm, 6px);
+  transition: all var(--t-fast, 100ms) var(--ease-out, cubic-bezier(0.16,1,0.3,1));
+  cursor: pointer;
+  text-decoration: none;
+  color: inherit;
+}
+.op-cc-sprint-init:hover {
+  background: #fff;
+  border-color: var(--brand-400, #a89a6b);
+  box-shadow: var(--shadow-xs, 0 1px 2px rgba(0,0,0,0.05));
+}
+.op-cc-sprint-init__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.op-cc-sprint-init__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.op-cc-sprint-init__dot--progress { background: var(--warning, #c4942a); box-shadow: 0 0 0 2.5px var(--warning-light, #fdf5e3); }
+.op-cc-sprint-init__dot--review   { background: var(--info, #3a7ca5);    box-shadow: 0 0 0 2.5px var(--info-light, #e4f0f7); }
+.op-cc-sprint-init__dot--done     { background: var(--success, #4a8c5c); box-shadow: 0 0 0 2.5px var(--success-light, #e8f2eb); }
+.op-cc-sprint-init__name {
+  font-size: var(--text-xs, 0.75rem);
+  font-weight: var(--fw-semibold, 600);
+  color: var(--neutral-800, #2e2b25);
+  line-height: 1.25;
+  flex: 1;
+  min-width: 0;
+}
+.op-cc-sprint-init__pct {
+  font-size: 9px;
+  font-weight: var(--fw-bold, 700);
+  color: var(--neutral-500, #757165);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.op-cc-sprint-init__bar {
+  height: 3px;
+  background: var(--cream-200, #eceae3);
+  border-radius: var(--r-full, 999px);
+  overflow: hidden;
+}
+.op-cc-sprint-init__fill {
+  height: 100%;
+  border-radius: var(--r-full, 999px);
+  transition: width var(--t-slow, 300ms) var(--ease-out, cubic-bezier(0.16,1,0.3,1));
+}
+.op-cc-sprint-init__fill--progress { background: var(--warning, #c4942a); }
+.op-cc-sprint-init__fill--review   { background: var(--info, #3a7ca5); }
+.op-cc-sprint-init__fill--done     { background: var(--success, #4a8c5c); }
+.op-cc-sprint-init__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--neutral-500, #757165);
+}
+.op-cc-sprint-init__count { font-weight: var(--fw-semibold, 600); }
+.op-cc-sprint-init__owners { display: flex; gap: 0; }
+.op-cc-sprint-init__owners .op-cc-ds-assignee {
+  width: 16px;
+  height: 16px;
+  font-size: 7px;
+  border: 1.5px solid #fff;
+}
+.op-cc-sprint-init__owners .op-cc-ds-assignee + .op-cc-ds-assignee { margin-left: -5px; }

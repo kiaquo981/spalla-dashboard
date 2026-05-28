@@ -10,7 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='45' fill='%236366f1'/%3E%3Ctext x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='56' fill='white' font-family='system-ui,sans-serif' font-weight='700'%3EO%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="14-APP-operon-tokens.css?v=3">
   <link rel="stylesheet" href="15-APP-operon-atoms.css?v=3">
-  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=5">
+  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=6">
   <link rel="stylesheet" href="17-APP-operon-utilities.css?v=2">
   <link rel="stylesheet" href="18-APP-operon-bridge.css?v=1">
   <link rel="stylesheet" href="13-APP-styles.css?v=224">
@@ -948,7 +948,13 @@
                     <template x-for="(d, i) in dsNewsCriticos().slice(0,5)" :key="'crit'+i">
                       <div style="padding:6px 10px 6px 14px;border-radius:6px;cursor:pointer;border-left:4px solid;font-size:11px" :style="'border-color:' + (d.diff < 0 ? 'var(--danger-dark)' : 'var(--warning-dark)') + ';background:' + (d.diff < 0 ? 'var(--danger-light)' : 'var(--warning-light)')" @click="openDsDetail(d.producao_id)">
                         <div class="op-flex op-justify-between op-items-center">
-                          <strong x-text="d.mentorado_nome"></strong>
+                          <div class="op-flex op-items-center" style="gap:6px;min-width:0;flex:1">
+                            <span class="op-cc-ds-assignee"
+                                  :class="'op-cc-ds-assignee--' + (((d.responsavel_atual || '').toLowerCase().includes('kaique') ? 'kaique' : (d.responsavel_atual || '').toLowerCase().includes('gobbi') ? 'gobbi' : (d.responsavel_atual || '').toLowerCase().includes('queila') ? 'queila' : 'empty'))"
+                                  :title="d.responsavel_atual ? 'Responsavel: ' + d.responsavel_atual : 'Sem responsavel definido'"
+                                  x-text="(d.responsavel_atual || '?').trim().charAt(0).toUpperCase()"></span>
+                            <strong class="op-truncate" x-text="d.mentorado_nome"></strong>
+                          </div>
                           <span class="ds-deadline-badge ds-deadline-badge--sm" :class="d.diff < 0 ? 'ds-deadline--overdue' : 'ds-deadline--soon'" x-text="d.diff < 0 ? Math.abs(d.diff) + 'd atrasado' : d.diff === 0 ? 'HOJE' : d.diff + 'd'"></span>
                         </div>
                         <div style="font-size:10px;color:var(--text-secondary);margin-top:1px" x-text="dsDocTipoConfig(d.tipo).icon + ' ' + dsDocTipoConfig(d.tipo).label + ' · ' + dsEstagioConfig(d.estagio_atual).label"></div>
@@ -969,6 +975,10 @@
                           <div style="font-weight:600" x-text="item.mentorado_nome"></div>
                           <div class="op-text-secondary" style="font-size:9px" x-text="item.tipo"></div>
                         </div>
+                        <span class="op-cc-ds-assignee"
+                              :class="'op-cc-ds-assignee--' + (((item.responsavel || '').toLowerCase().includes('kaique') ? 'kaique' : (item.responsavel || '').toLowerCase().includes('gobbi') ? 'gobbi' : (item.responsavel || '').toLowerCase().includes('queila') ? 'queila' : 'empty'))"
+                              :title="item.responsavel ? 'Responsavel: ' + item.responsavel : 'Sem responsavel definido'"
+                              x-text="(item.responsavel || '?').trim().charAt(0).toUpperCase()"></span>
                         <span class="op-text-secondary" style="font-size:9px" x-text="item.diff === 0 ? 'HOJE' : item.diff < 0 ? 'passou' : item.diff + 'd'"></span>
                       </div>
                     </template>
@@ -983,7 +993,11 @@
                     <template x-for="(d, i) in dsNewsEntregues().slice(0,4)" :key="'done'+i">
                       <div style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:#ecfdf5;border-radius:4px;cursor:pointer;font-size:11px" @click="openDsDetail(d.producao_id)">
                         <span style="color:var(--success-dark)" x-text="dsDocTipoConfig(d.tipo).icon"></span>
-                        <strong style="color:#065f46" x-text="d.mentorado_nome"></strong>
+                        <strong style="color:#065f46" class="op-truncate" x-text="d.mentorado_nome"></strong>
+                        <span class="op-cc-ds-assignee"
+                              :class="'op-cc-ds-assignee--' + (((d.responsavel || '').toLowerCase().includes('kaique') ? 'kaique' : (d.responsavel || '').toLowerCase().includes('gobbi') ? 'gobbi' : (d.responsavel || '').toLowerCase().includes('queila') ? 'queila' : 'empty'))"
+                              :title="d.responsavel ? 'Entregue por: ' + d.responsavel : 'Sem responsavel definido'"
+                              x-text="(d.responsavel || '?').trim().charAt(0).toUpperCase()"></span>
                         <span style="color:#047857;margin-left:auto;font-size:10px" x-text="dsDocTipoConfig(d.tipo).label"></span>
                       </div>
                     </template>
@@ -1613,13 +1627,61 @@
                         </div>
                       </div>
 
-                      <!-- Highlights como tags -->
-                      <div class="op-cc-sprint-card__highlights" x-show="sprint.highlights && sprint.highlights.length">
+                      <!--
+                        Iniciativas detalhadas (frontend-first, fase 4b)
+                        Renderiza quando sprint.iniciativas existir e tiver itens.
+                        Schema esperado do backend:
+                          sprint.iniciativas = [
+                            {
+                              id: 'string',
+                              nome: 'string',                    // ex: 'Pipeline dossies v4'
+                              status: 'progress'|'review'|'done',
+                              concluidas: number,
+                              total: number,
+                              pct: number,                       // 0-100
+                              responsaveis: ['Kaique', 'Gobbi']  // primeiros nomes
+                            }
+                          ]
+                        Quando backend popular, este bloco substitui as tags chapadas
+                        automaticamente. Por enquanto fica como placeholder visivel apenas
+                        em sprint ativa quando dados existirem.
+                      -->
+                      <div class="op-cc-sprint-card__inits" x-show="sprint.iniciativas && sprint.iniciativas.length">
+                        <div class="op-cc-sprint-card__inits-label">Iniciativas</div>
+                        <template x-for="init in (sprint.iniciativas || [])" :key="init.id">
+                          <a class="op-cc-sprint-init" :href="'/tasks?epic=' + encodeURIComponent(init.id)" @click.prevent="navigate('tasks'); $nextTick(() => { ui.search = init.nome })">
+                            <div class="op-cc-sprint-init__head">
+                              <span class="op-cc-sprint-init__dot" :class="'op-cc-sprint-init__dot--' + (init.status || 'progress')"></span>
+                              <span class="op-cc-sprint-init__name op-truncate" x-text="init.nome"></span>
+                              <span class="op-cc-sprint-init__pct" x-text="(init.pct ?? Math.round(((init.concluidas||0) / Math.max(init.total||1,1)) * 100)) + '%'"></span>
+                            </div>
+                            <div class="op-cc-sprint-init__bar">
+                              <div class="op-cc-sprint-init__fill"
+                                   :class="'op-cc-sprint-init__fill--' + (init.status || 'progress')"
+                                   :style="'width:' + (init.pct ?? Math.round(((init.concluidas||0) / Math.max(init.total||1,1)) * 100)) + '%'"></div>
+                            </div>
+                            <div class="op-cc-sprint-init__meta">
+                              <span class="op-cc-sprint-init__count" x-text="(init.concluidas || 0) + ' de ' + (init.total || 0) + ' tarefas'"></span>
+                              <div class="op-cc-sprint-init__owners">
+                                <template x-for="r in (init.responsaveis || [])" :key="r">
+                                  <span class="op-cc-ds-assignee"
+                                        :class="'op-cc-ds-assignee--' + ((r||'').toLowerCase().includes('kaique') ? 'kaique' : (r||'').toLowerCase().includes('gobbi') ? 'gobbi' : (r||'').toLowerCase().includes('queila') ? 'queila' : 'empty')"
+                                        :title="r"
+                                        x-text="(r || '?').trim().charAt(0).toUpperCase()"></span>
+                                </template>
+                              </div>
+                            </div>
+                          </a>
+                        </template>
+                      </div>
+
+                      <!-- Highlights como tags (fallback quando backend nao popula iniciativas) -->
+                      <div class="op-cc-sprint-card__highlights" x-show="(!sprint.iniciativas || !sprint.iniciativas.length) && sprint.highlights && sprint.highlights.length">
                         <template x-for="h in (sprint.highlights || [])" :key="h">
                           <span class="op-cc-sprint-card__tag" x-text="h"></span>
                         </template>
                       </div>
-                      <div class="op-cc-sprint-card__empty" x-show="!sprint.highlights || !sprint.highlights.length" x-text="sprint.status === 'planejado' ? 'Escopo a definir' : 'Sem destaques'"></div>
+                      <div class="op-cc-sprint-card__empty" x-show="(!sprint.iniciativas || !sprint.iniciativas.length) && (!sprint.highlights || !sprint.highlights.length)" x-text="sprint.status === 'planejado' ? 'Escopo a definir' : 'Sem destaques'"></div>
 
                     </div>
                   </template>
