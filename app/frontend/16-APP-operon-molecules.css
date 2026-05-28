@@ -1547,7 +1547,7 @@
 
 /* ================================================================
    COMMAND CENTER — REDESIGN VISUAL HIERÁRQUICO (fase 5)
-   Escopo: .cc-page wrapper. Overrides aplicam SÓ no /command-center,
+   Escopo: .op-cc-page wrapper. Overrides aplicam SÓ no /command-center,
    zero impacto em outras páginas do dashboard.
    ================================================================ */
 
@@ -1557,7 +1557,7 @@
    essas propriedades aqui, com !important pra garantir vitoria mesmo com
    styles.css carregando depois.
 */
-.cc-page .bento-card__title {
+.op-cc-page .bento-card__title {
   font-family: var(--font-display, 'Optima', 'Palatino Linotype', Georgia, serif) !important;
   font-size: var(--text-lg, 1.125rem) !important;
   font-weight: 600 !important;
@@ -1572,13 +1572,13 @@
    (que era so wrapper de overflow interno). Removido pseudo-eyebrow que
    duplicava com eyebrow ja existente no markup ('Semana atual').
 */
-.cc-page .bento-card.bento-card--hero {
+.op-cc-page .bento-card.bento-card--hero {
   background: linear-gradient(135deg, var(--brand-50, #f7f6f1) 0%, var(--cream-100, #f5f4f0) 100%);
   border: 1px solid var(--cream-300, #e6e3da);
   position: relative;
   overflow: hidden;
 }
-.cc-page .bento-card.bento-card--hero::after {
+.op-cc-page .bento-card.bento-card--hero::after {
   content: '';
   position: absolute;
   top: -40%;
@@ -1590,12 +1590,12 @@
   pointer-events: none;
   z-index: 0;
 }
-.cc-page .bento-card.bento-card--hero > * {
+.op-cc-page .bento-card.bento-card--hero > * {
   position: relative;
   z-index: 1;
 }
 
-.cc-page .op-cc-sprint-hero__name {
+.op-cc-page .op-cc-sprint-hero__name {
   font-family: var(--font-display, 'Optima', Georgia, serif) !important;
   font-size: var(--text-2xl, 1.62rem) !important;
   font-weight: 700 !important;
@@ -1604,7 +1604,7 @@
   line-height: 1.15 !important;
   margin-top: 4px !important;
 }
-.cc-page .op-cc-sprint-hero__dates {
+.op-cc-page .op-cc-sprint-hero__dates {
   font-size: var(--text-sm, 0.875rem) !important;
   color: var(--neutral-600, #5a564c) !important;
   font-weight: 500 !important;
@@ -1612,13 +1612,13 @@
 }
 
 /* Progress bar mais gordo com gradient + glow */
-.cc-page .op-cc-sprint-progress__bar {
+.op-cc-page .op-cc-sprint-progress__bar {
   height: 10px;
   background: var(--cream-300, #e6e3da);
   border-radius: var(--r-full, 999px);
   overflow: hidden;
 }
-.cc-page .op-cc-sprint-progress__fill {
+.op-cc-page .op-cc-sprint-progress__fill {
   background: linear-gradient(90deg, var(--brand-600, #6d6340), var(--accent-500, #d4703a));
   border-radius: var(--r-full, 999px);
   box-shadow: 0 0 16px rgba(212,112,58,0.35);
@@ -1626,13 +1626,13 @@
 }
 
 /* Sprint stats — grid horizontal com Optima */
-.cc-page .op-cc-sprint-stats {
+.op-cc-page .op-cc-sprint-stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: var(--sp-3, 0.75rem);
   margin-top: var(--sp-4, 1rem);
 }
-.cc-page .op-cc-sprint-stat {
+.op-cc-page .op-cc-sprint-stat {
   background: rgba(255, 255, 255, 0.6);
   border: 1px solid var(--cream-300, #e6e3da);
   border-radius: var(--r-lg, 12px);
@@ -1640,11 +1640,11 @@
   text-align: left;
   transition: all var(--t-base, 180ms) var(--ease-out, ease-out);
 }
-.cc-page .op-cc-sprint-stat:hover {
+.op-cc-page .op-cc-sprint-stat:hover {
   background: rgba(255, 255, 255, 0.85);
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.05));
 }
-.cc-page .op-cc-sprint-stat__val {
+.op-cc-page .op-cc-sprint-stat__val {
   font-family: var(--font-display, 'Optima', Georgia, serif);
   font-size: var(--text-2xl, 1.62rem);
   font-weight: 700;
@@ -1652,7 +1652,7 @@
   line-height: 1;
   margin-bottom: 4px;
 }
-.cc-page .op-cc-sprint-stat__label {
+.op-cc-page .op-cc-sprint-stat__label {
   font-size: var(--text-2xs, 0.625rem);
   color: var(--neutral-500, #757165);
   text-transform: uppercase;
@@ -1661,68 +1661,68 @@
 }
 
 /* ===== Card system unificado — hover lift consistente ===== */
-.cc-page .bento-card {
+.op-cc-page .bento-card {
   transition: box-shadow var(--t-base, 180ms) var(--ease-out, ease-out);
   border-radius: var(--r-xl, 16px);
 }
-.cc-page .bento-card:hover {
+.op-cc-page .bento-card:hover {
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(53,48,29,0.08));
 }
 
-.cc-page .bento-card__header {
+.op-cc-page .bento-card__header {
   padding: var(--sp-4, 1rem) var(--sp-5, 1.25rem);
   border-bottom: 1px solid var(--cream-200, #eceae3);
 }
 
 /* ===== Activity feed — hover sutil ===== */
-.cc-page .op-cc-activity-item {
+.op-cc-page .op-cc-activity-item {
   transition: background var(--t-fast, 100ms) var(--ease-out, ease-out);
 }
-.cc-page .op-cc-activity-item:hover {
+.op-cc-page .op-cc-activity-item:hover {
   background: var(--cream-100, #f5f4f0);
 }
 
 /* ===== Tool cards — hover lift ===== */
-.cc-page .op-cc-tool-card {
+.op-cc-page .op-cc-tool-card {
   transition: all var(--t-base, 180ms) var(--ease-out, ease-out);
 }
-.cc-page .op-cc-tool-card:hover {
+.op-cc-page .op-cc-tool-card:hover {
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.05));
   border-color: var(--brand-400, #a89a6b);
 }
 
 /* ===== Sprint timeline cards — sprint ativa destacada ===== */
-.cc-page .op-cc-sprint-card--active {
+.op-cc-page .op-cc-sprint-card--active {
   border-color: var(--accent-500, #d4703a) !important;
   background: linear-gradient(135deg, var(--brand-50, #f7f6f1) 0%, #fff 60%);
   box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(53,48,29,0.07)), 0 0 24px rgba(138,125,82,0.2);
 }
-.cc-page .op-cc-sprint-card__name {
+.op-cc-page .op-cc-sprint-card__name {
   font-family: var(--font-display, 'Optima', Georgia, serif);
   font-weight: 700;
   letter-spacing: -0.01em;
 }
-.cc-page .op-cc-sprint-card {
+.op-cc-page .op-cc-sprint-card {
   transition: all var(--t-base, 180ms) var(--ease-out, ease-out);
 }
-.cc-page .op-cc-sprint-card:hover {
+.op-cc-page .op-cc-sprint-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(53,48,29,0.08));
 }
 
 /* ===== Kanban tasks — hover lift ===== */
-.cc-page .op-cc-kanban-task {
+.op-cc-page .op-cc-kanban-task {
   transition: all var(--t-base, 180ms) var(--ease-out, ease-out);
 }
-.cc-page .op-cc-kanban-task:hover {
+.op-cc-page .op-cc-kanban-task:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(53,48,29,0.07));
   border-color: var(--brand-400, #a89a6b);
 }
 
 /* ===== Header strip CC ===== */
-.cc-page .op-cc-header__title {
+.op-cc-page .op-cc-header__title {
   font-family: var(--font-display, 'Optima', Georgia, serif);
   font-weight: 700;
   letter-spacing: -0.01em;
