@@ -15506,20 +15506,21 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
       const results = [];
       this.data.dsProducoes.forEach(p => {
         if (['pausado', 'cancelado', 'finalizado'].includes(p.status)) return;
+        const responsavel = p.responsavel_atual || null;
         if (p.data_call_apresentacao_oferta) {
           const dt = new Date(p.data_call_apresentacao_oferta + 'T00:00:00');
-          if (dt >= new Date(today.getTime() - 86400000)) results.push({ mentorado_nome: p.mentorado_nome, tipo: '◆ Apres. Oferta', data: p.data_call_apresentacao_oferta, diff: Math.round((dt - today) / 86400000), producao_id: p.producao_id });
+          if (dt >= new Date(today.getTime() - 86400000)) results.push({ mentorado_nome: p.mentorado_nome, tipo: '◆ Apres. Oferta', data: p.data_call_apresentacao_oferta, diff: Math.round((dt - today) / 86400000), producao_id: p.producao_id, responsavel });
         }
         if (p.data_call_apresentacao_pos_funil) {
           const dt = new Date(p.data_call_apresentacao_pos_funil + 'T00:00:00');
-          if (dt >= new Date(today.getTime() - 86400000)) results.push({ mentorado_nome: p.mentorado_nome, tipo: '▽◈ Apres. Pos+Funil', data: p.data_call_apresentacao_pos_funil, diff: Math.round((dt - today) / 86400000), producao_id: p.producao_id });
+          if (dt >= new Date(today.getTime() - 86400000)) results.push({ mentorado_nome: p.mentorado_nome, tipo: '▽◈ Apres. Pos+Funil', data: p.data_call_apresentacao_pos_funil, diff: Math.round((dt - today) / 86400000), producao_id: p.producao_id, responsavel });
         }
         const docs = this.data.dsAllDocs.filter(d => d.producao_id === p.producao_id && d.prazo_entrega && d.estagio_atual !== 'finalizado');
         docs.forEach(d => {
           const dt = new Date(d.prazo_entrega + 'T00:00:00');
           if (dt >= new Date(today.getTime() - 86400000)) {
             const icon = d.tipo === 'oferta' ? '◆' : d.tipo === 'funil' ? '▽' : '◈';
-            results.push({ mentorado_nome: p.mentorado_nome, tipo: icon + ' Entrega ' + (this.dsDocTipoConfig(d.tipo)?.label || d.tipo), data: d.prazo_entrega, diff: Math.round((dt - today) / 86400000), producao_id: p.producao_id });
+            results.push({ mentorado_nome: p.mentorado_nome, tipo: icon + ' Entrega ' + (this.dsDocTipoConfig(d.tipo)?.label || d.tipo), data: d.prazo_entrega, diff: Math.round((dt - today) / 86400000), producao_id: p.producao_id, responsavel: d.responsavel_atual || responsavel });
           }
         });
       });
