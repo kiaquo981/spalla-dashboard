@@ -2271,3 +2271,49 @@
   box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(53,48,29,0.07));
 }
 .op-cc-page .op-cc-bulk-followup-btn svg { flex-shrink: 0; }
+
+
+/* ================================================================
+   FIX: gap + fonte sprint + esconder seções duplicadas
+   ================================================================ */
+
+/* Gap maior entre bento-cards (era apertado/colado) */
+.op-cc-page .bento-grid {
+  gap: var(--sp-6, 1.5rem) !important;
+  row-gap: var(--sp-6, 1.5rem) !important;
+}
+
+/* Sprint hero name: suavizar peso e tamanho */
+.op-cc-page .op-cc-sprint-hero__name {
+  font-size: var(--text-2xl, 1.62rem) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+}
+
+/* Sprint stat val: também suavizar (estava 31px display) */
+.op-cc-page .op-cc-sprint-stat__val {
+  font-size: var(--text-2xl, 1.62rem) !important;
+  font-weight: 700 !important;
+}
+
+/* Esconder seções legacy duplicadas (já são sinais no Board do Consultor) */
+.op-cc-page .op-cc-section-legacy { display: none !important; }
+
+
+/* ===== Fix: gradient hero SÓ pro Sprint Card (não pra Dossiês/Activity) ===== */
+/* Sobrescrever o gradient genérico .bento-card--hero pra cards que NÃO sejam o sprint */
+.op-cc-page .bento-card--hero:not(:has(.op-cc-sprint-hero)) {
+  background: #fff !important;
+  overflow: hidden !important;
+}
+.op-cc-page .bento-card--hero:not(:has(.op-cc-sprint-hero))::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Garantir que apenas Sprint Hero card mantém gradient + radial accent */
+.op-cc-page .bento-card.bento-card--hero:has(.op-cc-sprint-hero) {
+  background: linear-gradient(135deg, var(--brand-50, #f7f6f1) 0%, var(--cream-100, #f5f4f0) 100%) !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
