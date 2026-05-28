@@ -10,7 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='45' fill='%236366f1'/%3E%3Ctext x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='56' fill='white' font-family='system-ui,sans-serif' font-weight='700'%3EO%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="14-APP-operon-tokens.css?v=3">
   <link rel="stylesheet" href="15-APP-operon-atoms.css?v=3">
-  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=15">
+  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=16">
   <link rel="stylesheet" href="17-APP-operon-utilities.css?v=2">
   <link rel="stylesheet" href="18-APP-operon-bridge.css?v=1">
   <link rel="stylesheet" href="13-APP-styles.css?v=224">
@@ -670,8 +670,8 @@
               </div>
               <span style="font-size:12px;font-weight:700;color:var(--primary)" x-text="ccSprintProgress() + '%'"></span>
             </div>
-            <!-- Bulk Follow-up Button -->
-            <button class="btn btn--sm" style="background:var(--brand);color:#fff;display:flex;align-items:center;gap:6px;margin-left:auto" @click="openBulkFollowup()">
+            <!-- Bulk Follow-up Button (ativo, brand olive) -->
+            <button class="op-cc-bulk-followup-btn" @click="openBulkFollowup()">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
               Follow-up em bloco
             </button>
