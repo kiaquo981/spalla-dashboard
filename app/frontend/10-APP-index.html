@@ -10,10 +10,10 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='45' fill='%236366f1'/%3E%3Ctext x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='56' fill='white' font-family='system-ui,sans-serif' font-weight='700'%3EO%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="14-APP-operon-tokens.css?v=3">
   <link rel="stylesheet" href="15-APP-operon-atoms.css?v=3">
-  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=3">
+  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=4">
   <link rel="stylesheet" href="17-APP-operon-utilities.css?v=2">
   <link rel="stylesheet" href="18-APP-operon-bridge.css?v=1">
-  <link rel="stylesheet" href="13-APP-styles.css?v=223">
+  <link rel="stylesheet" href="13-APP-styles.css?v=224">
   <style>
     [x-cloak] { display: none !important; }
     #loading-fallback { position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1c1910,#35301d,#1c1910);font-family:'Inter',system-ui,sans-serif;color:var(--brand-500,#8a7d52);font-size:24px;font-weight:700;letter-spacing:0.05em; }
@@ -652,21 +652,21 @@
         <div class="page-content" x-show="ui.page === 'command_center'" x-transition>
 
           <!-- Header strip -->
-          <div class="cc-header">
+          <div class="op-cc-header">
             <div>
-              <div class="cc-header__title">Command Center</div>
-              <div class="cc-header__meta" x-text="ui.ccWeekOffset === 0 ? new Date().toLocaleDateString('pt-BR',{weekday:'long', day:'numeric', month:'long', year:'numeric'}) : (ccSelectedSprint()?.nome || '')"></div>
+              <div class="op-cc-header__title">Command Center</div>
+              <div class="op-cc-header__meta" x-text="ui.ccWeekOffset === 0 ? new Date().toLocaleDateString('pt-BR',{weekday:'long', day:'numeric', month:'long', year:'numeric'}) : (ccSelectedSprint()?.nome || '')"></div>
             </div>
             <!-- Week navigation -->
-            <div class="cc-week-nav">
-              <button class="cc-week-nav__btn" @click="ui.ccWeekOffset--" :disabled="!ccWeekNavCanPrev()" :class="{ 'cc-week-nav__btn--disabled': !ccWeekNavCanPrev() }">‹</button>
-              <span class="cc-week-nav__label" x-text="ccWeekNavLabel()"></span>
-              <button class="cc-week-nav__btn" @click="ui.ccWeekOffset++" :disabled="!ccWeekNavCanNext()" :class="{ 'cc-week-nav__btn--disabled': !ccWeekNavCanNext() }">›</button>
+            <div class="op-cc-week-nav">
+              <button class="op-cc-week-nav__btn" @click="ui.ccWeekOffset--" :disabled="!ccWeekNavCanPrev()" :class="{ 'op-cc-week-nav__btn--disabled': !ccWeekNavCanPrev() }">‹</button>
+              <span class="op-cc-week-nav__label" x-text="ccWeekNavLabel()"></span>
+              <button class="op-cc-week-nav__btn" @click="ui.ccWeekOffset++" :disabled="!ccWeekNavCanNext()" :class="{ 'op-cc-week-nav__btn--disabled': !ccWeekNavCanNext() }">›</button>
             </div>
-            <div class="cc-header__progress" x-show="ccSelectedSprint()">
+            <div class="op-cc-header__progress" x-show="ccSelectedSprint()">
               <span style="font-size:12px;font-weight:600;color:var(--text-secondary)" x-text="ccSelectedSprint()?.nome"></span>
-              <div class="cc-header__progress-bar">
-                <div class="cc-header__progress-fill" :style="'width:' + ccSprintProgress() + '%'"></div>
+              <div class="op-cc-header__progress-bar">
+                <div class="op-cc-header__progress-fill" :style="'width:' + ccSprintProgress() + '%'"></div>
               </div>
               <span style="font-size:12px;font-weight:700;color:var(--primary)" x-text="ccSprintProgress() + '%'"></span>
             </div>
@@ -825,37 +825,37 @@
             <!-- 1. SPRINT CARD (hero 2×2) -->
             <template x-if="ccSelectedSprint()">
               <div class="bento-card bento-card--hero">
-                <div class="cc-sprint-hero op-overflow-y-auto">
+                <div class="op-cc-sprint-hero op-overflow-y-auto">
                   <div>
                     <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--primary);margin-bottom:4px" x-text="ui.ccWeekOffset === 0 ? 'Semana atual' : ccSelectedSprint()?.status === 'encerrado' ? 'Sprint encerrado' : 'Sprint planejado'"></div>
-                    <div class="cc-sprint-hero__name" x-text="ccSelectedSprint()?.nome"></div>
-                    <div class="cc-sprint-hero__dates" x-text="ccSelectedSprint()?.inicio ? new Date(ccSelectedSprint().inicio + 'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short'}) + ' → ' + new Date(ccSelectedSprint().fim + 'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short'}) : ''"></div>
+                    <div class="op-cc-sprint-hero__name" x-text="ccSelectedSprint()?.nome"></div>
+                    <div class="op-cc-sprint-hero__dates" x-text="ccSelectedSprint()?.inicio ? new Date(ccSelectedSprint().inicio + 'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short'}) + ' → ' + new Date(ccSelectedSprint().fim + 'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short'}) : ''"></div>
                   </div>
-                  <div class="cc-sprint-progress">
+                  <div class="op-cc-sprint-progress">
                     <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);margin-bottom:4px">
                       <span x-text="(ccSelectedSprint()?.concluidas || 0) + ' concluídas'"></span>
                       <span x-text="ccSprintProgress() + '%'"></span>
                     </div>
-                    <div class="cc-sprint-progress__bar">
-                      <div class="cc-sprint-progress__fill" :style="'width:' + ccSprintProgress() + '%'"></div>
+                    <div class="op-cc-sprint-progress__bar">
+                      <div class="op-cc-sprint-progress__fill" :style="'width:' + ccSprintProgress() + '%'"></div>
                     </div>
                   </div>
-                  <div class="cc-sprint-stats">
-                    <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val op-text-secondary" x-text="ccTasksByStatus().backlog.length"></div>
-                      <div class="cc-sprint-stat__label">Backlog</div>
+                  <div class="op-cc-sprint-stats">
+                    <div class="op-cc-sprint-stat">
+                      <div class="op-cc-sprint-stat__val op-text-secondary" x-text="ccTasksByStatus().backlog.length"></div>
+                      <div class="op-cc-sprint-stat__label">Backlog</div>
                     </div>
-                    <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val" style="color:var(--warning)" x-text="ccTasksByStatus().inProgress.length"></div>
-                      <div class="cc-sprint-stat__label">Em andamento</div>
+                    <div class="op-cc-sprint-stat">
+                      <div class="op-cc-sprint-stat__val" style="color:var(--warning)" x-text="ccTasksByStatus().inProgress.length"></div>
+                      <div class="op-cc-sprint-stat__label">Em andamento</div>
                     </div>
-                    <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val" style="color:var(--info)" x-text="ccTasksByStatus().review.length"></div>
-                      <div class="cc-sprint-stat__label">Revisão</div>
+                    <div class="op-cc-sprint-stat">
+                      <div class="op-cc-sprint-stat__val" style="color:var(--info)" x-text="ccTasksByStatus().review.length"></div>
+                      <div class="op-cc-sprint-stat__label">Revisão</div>
                     </div>
-                    <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val" style="color:var(--success)" x-text="ccTasksByStatus().done.length"></div>
-                      <div class="cc-sprint-stat__label">Concluído</div>
+                    <div class="op-cc-sprint-stat">
+                      <div class="op-cc-sprint-stat__val" style="color:var(--success)" x-text="ccTasksByStatus().done.length"></div>
+                      <div class="op-cc-sprint-stat__label">Concluído</div>
                     </div>
                   </div>
                   <template x-if="ccSelectedSprint()?.highlights?.length">
@@ -1020,17 +1020,17 @@
                 <span class="op-text-2xs op-text-secondary" x-text="ccRecentActivity().length + ' registros'"></span>
               </div>
               <div class="bento-card__body op-overflow-y-auto">
-                <div class="cc-activity-feed" x-show="ccRecentActivity().length" style="max-height:400px;overflow-y:auto">
+                <div class="op-cc-activity-feed" x-show="ccRecentActivity().length" style="max-height:400px;overflow-y:auto">
                   <template x-for="(item, i) in ccRecentActivity().slice(0, ui.ccActivityExpanded ? 50 : 6)" :key="i">
-                    <a class="cc-activity-item" href="#" @click.prevent="navigateToActivityTask(item)" style="text-decoration:none;color:inherit;cursor:pointer">
-                      <div class="cc-activity-item__avatar" x-text="item.who.charAt(0)"></div>
-                      <div class="cc-activity-item__content">
-                        <div class="cc-activity-item__who" style="font-size:11px;font-weight:700;color:var(--primary);margin-bottom:1px">
+                    <a class="op-cc-activity-item" href="#" @click.prevent="navigateToActivityTask(item)" style="text-decoration:none;color:inherit;cursor:pointer">
+                      <div class="op-cc-activity-item__avatar" x-text="item.who.charAt(0)"></div>
+                      <div class="op-cc-activity-item__content">
+                        <div class="op-cc-activity-item__who" style="font-size:11px;font-weight:700;color:var(--primary);margin-bottom:1px">
                           <span x-text="item.who"></span>
                           <span x-show="item.action" style="font-weight:400;color:var(--text-secondary)" x-text="' ' + item.action + ':'"></span>
                         </div>
-                        <div class="cc-activity-item__text" x-text="item.text"></div>
-                        <div class="cc-activity-item__time" x-text="item.time ? new Date(item.time).toLocaleDateString('pt-BR') : ''"></div>
+                        <div class="op-cc-activity-item__text" x-text="item.text"></div>
+                        <div class="op-cc-activity-item__time" x-text="item.time ? new Date(item.time).toLocaleDateString('pt-BR') : ''"></div>
                       </div>
                     </a>
                   </template>
@@ -1040,10 +1040,10 @@
                 <div x-show="!ccRecentActivity().length" style="display:flex;flex-direction:column;gap:8px">
                   <template x-for="i in [1,2,3,4,5]" :key="i">
                     <div style="display:flex;gap:8px;align-items:center">
-                      <div class="cc-skeleton" style="width:28px;height:28px;border-radius:50%;flex-shrink:0"></div>
+                      <div class="op-skeleton" style="width:28px;height:28px;border-radius:50%;flex-shrink:0"></div>
                       <div style="flex:1;display:flex;flex-direction:column;gap:4px">
-                        <div class="cc-skeleton" style="height:10px;width:80%"></div>
-                        <div class="cc-skeleton" style="height:8px;width:40%"></div>
+                        <div class="op-skeleton" style="height:10px;width:80%"></div>
+                        <div class="op-skeleton" style="height:8px;width:40%"></div>
                       </div>
                     </div>
                   </template>
@@ -1288,7 +1288,7 @@
               <div class="bento-card__body" style="padding-bottom:1.25rem">
                 <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:.75rem;align-items:start">
                   <template x-for="p in data.projects" :key="p.id">
-                    <div class="cc-project-card-v2">
+                    <div class="op-cc-project-card-v2">
                       <!-- colored accent bar -->
                       <div style="height:4px;border-radius:4px 4px 0 0" :style="'background:' + p.cor"></div>
                       <div style="padding:.75rem">
@@ -1334,16 +1334,16 @@
                 <button class="btn btn--ghost btn--xs op-text-xs" @click="navigate('tasks')">Ver todas →</button>
               </div>
               <div class="bento-card__body" style="padding-bottom:.75rem">
-                <div class="cc-kanban">
+                <div class="op-cc-kanban">
                   <template x-for="[status, label, color, dotColor] in [['backlog','Backlog','var(--text-secondary)','var(--neutral-400)'],['inProgress','Andamento','var(--warning)','var(--warning)'],['review','Revisão','var(--info)','var(--info)'],['done','Concluído','var(--success)','var(--success)']]" :key="status">
-                    <div class="cc-kanban-col" @click="navigateWithFilter('tasks', status)">
-                      <div class="cc-kanban-col__header">
-                        <div class="cc-kanban-col__dot" :style="'background:' + dotColor"></div>
-                        <div class="cc-kanban-col__label" x-text="label"></div>
+                    <div class="op-cc-kanban-col" @click="navigateWithFilter('tasks', status)">
+                      <div class="op-cc-kanban-col__header">
+                        <div class="op-cc-kanban-col__dot" :style="'background:' + dotColor"></div>
+                        <div class="op-cc-kanban-col__label" x-text="label"></div>
                       </div>
-                      <div class="cc-kanban-col__count" :style="'color:' + color" x-text="ccTasksByStatus()[status]?.length || 0"></div>
+                      <div class="op-cc-kanban-col__count" :style="'color:' + color" x-text="ccTasksByStatus()[status]?.length || 0"></div>
                       <template x-for="t in (ccTasksByStatus()[status] || []).slice(0,3)" :key="t.id">
-                        <div class="cc-kanban-task">
+                        <div class="op-cc-kanban-task">
                           <div style="font-size:11px;line-height:1.3;color:var(--neutral-800)" x-text="t.titulo || t.nome"></div>
                           <div x-show="t.responsavel || t.assignee" style="font-size:10px;color:var(--text-secondary);margin-top:2px" x-text="(t.responsavel || t.assignee || '').split(' ')[0]"></div>
                         </div>
@@ -1369,7 +1369,7 @@
                 <!-- blocker list -->
                 <div x-show="ccBlockers().length" style="display:flex;flex-direction:column;gap:6px">
                   <template x-for="(b, i) in ccBlockers()" :key="i">
-                    <a class="cc-blocker-item" :href="b.url || '#'" :target="b.url ? '_blank' : '_self'" rel="noopener">
+                    <a class="op-cc-blocker-item" :href="b.url || '#'" :target="b.url ? '_blank' : '_self'" rel="noopener">
                       <div style="display:flex;align-items:flex-start;gap:8px">
                         <span style="font-size:13px;flex-shrink:0" x-text="b.prioridade === 'urgente' ? '🔴' : '🟡'"></span>
                         <div class="op-flex-1" style="min-width:0">
@@ -1521,15 +1521,15 @@
                 <span class="bento-card__title">Ferramentas</span>
               </div>
               <div class="bento-card__body" style="padding-bottom:.75rem">
-                <div class="cc-tools-grid">
+                <div class="op-cc-tools-grid">
                   <template x-for="r in data.ferramentas" :key="r.nome">
-                    <a class="cc-tool-card" :href="r.url || '#'" target="_blank" rel="noopener">
+                    <a class="op-cc-tool-card" :href="r.url || '#'" target="_blank" rel="noopener">
                       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2px">
-                        <div class="cc-tool-card__dot" :style="'background:' + r.color"></div>
+                        <div class="op-cc-tool-card__dot" :style="'background:' + r.color"></div>
                         <span :style="'font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:' + (r.status==='live' ? 'var(--success)' : 'var(--warning)')" x-text="r.status === 'live' ? 'ao vivo' : 'beta'"></span>
                       </div>
-                      <div class="cc-tool-card__name" x-text="r.nome"></div>
-                      <div class="cc-tool-card__desc" x-text="r.desc" style="font-size:11px;color:var(--text-secondary);margin-top:2px;line-height:1.3"></div>
+                      <div class="op-cc-tool-card__name" x-text="r.nome"></div>
+                      <div class="op-cc-tool-card__desc" x-text="r.desc" style="font-size:11px;color:var(--text-secondary);margin-top:2px;line-height:1.3"></div>
                       <template x-if="r.falta">
                         <div style="margin-top:6px;font-size:10px;color:var(--warning);font-weight:600;display:flex;align-items:center;gap:3px">
                           <span>⚠</span><span x-text="r.falta"></span>
@@ -1548,26 +1548,26 @@
                 <span style="font-size:11px;color:var(--text-secondary)" x-text="data.sprints.length + ' sprints'"></span>
               </div>
               <div class="bento-card__body" style="padding-bottom:1.25rem">
-                <div class="cc-sprint-timeline">
+                <div class="op-cc-sprint-timeline">
                   <template x-for="sprint in data.sprints" :key="sprint.id">
-                    <div class="cc-sprint-card"
-                         :class="sprint.status === 'ativo' ? 'cc-sprint-card--active' : (sprint.status === 'encerrado' ? 'cc-sprint-card--done' : 'cc-sprint-card--planned')">
+                    <div class="op-cc-sprint-card"
+                         :class="sprint.status === 'ativo' ? 'op-cc-sprint-card--active' : (sprint.status === 'encerrado' ? 'op-cc-sprint-card--done' : 'op-cc-sprint-card--planned')">
 
                       <!-- Header: nome + badge -->
-                      <div class="cc-sprint-card__header">
-                        <span class="cc-sprint-card__name" x-text="sprint.nome"></span>
-                        <span class="cc-sprint-card__badge"
-                              :class="sprint.status === 'ativo' ? 'cc-sprint-card__badge--active' : (sprint.status === 'encerrado' ? 'cc-sprint-card__badge--done' : 'cc-sprint-card__badge--planned')"
+                      <div class="op-cc-sprint-card__header">
+                        <span class="op-cc-sprint-card__name" x-text="sprint.nome"></span>
+                        <span class="op-cc-sprint-card__badge"
+                              :class="sprint.status === 'ativo' ? 'op-cc-sprint-card__badge--active' : (sprint.status === 'encerrado' ? 'op-cc-sprint-card__badge--done' : 'op-cc-sprint-card__badge--planned')"
                               x-text="sprint.status === 'ativo' ? '● ativo' : (sprint.status === 'encerrado' ? '✓ encerrado' : '○ planejado')">
                         </span>
                       </div>
 
                       <!-- Datas + dias -->
-                      <div class="cc-sprint-card__dates">
+                      <div class="op-cc-sprint-card__dates">
                         <span x-text="new Date(sprint.inicio+'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short'})"></span>
                         <span style="opacity:0.5;margin:0 4px">→</span>
                         <span x-text="new Date(sprint.fim+'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short'})"></span>
-                        <span class="cc-sprint-card__days"
+                        <span class="op-cc-sprint-card__days"
                               x-text="(function(){
                                 const hoje = new Date(); hoje.setHours(12,0,0,0);
                                 const fim = new Date(sprint.fim+'T12:00:00');
@@ -1587,28 +1587,28 @@
                       </div>
 
                       <!-- Barra de progresso -->
-                      <div class="cc-sprint-card__progress-wrap">
-                        <div class="cc-sprint-card__progress-bar">
-                          <div class="cc-sprint-card__progress-fill"
+                      <div class="op-cc-sprint-card__progress-wrap">
+                        <div class="op-cc-sprint-card__progress-bar">
+                          <div class="op-cc-sprint-card__progress-fill"
                                :style="'width:' + (sprint.total > 0 ? Math.round((sprint.concluidas/sprint.total)*100) : 0) + '%'"
-                               :class="sprint.status === 'encerrado' ? 'cc-sprint-card__progress-fill--done' : ''">
+                               :class="sprint.status === 'encerrado' ? 'op-cc-sprint-card__progress-fill--done' : ''">
                           </div>
                         </div>
-                        <div class="cc-sprint-card__progress-meta">
+                        <div class="op-cc-sprint-card__progress-meta">
                           <span x-text="sprint.concluidas + '/' + sprint.total + ' tarefas'"></span>
-                          <span class="cc-sprint-card__pct"
+                          <span class="op-cc-sprint-card__pct"
                                 x-text="(sprint.total > 0 ? Math.round((sprint.concluidas/sprint.total)*100) : 0) + '%'">
                           </span>
                         </div>
                       </div>
 
                       <!-- Highlights como tags -->
-                      <div class="cc-sprint-card__highlights" x-show="sprint.highlights && sprint.highlights.length">
+                      <div class="op-cc-sprint-card__highlights" x-show="sprint.highlights && sprint.highlights.length">
                         <template x-for="h in (sprint.highlights || [])" :key="h">
-                          <span class="cc-sprint-card__tag" x-text="h"></span>
+                          <span class="op-cc-sprint-card__tag" x-text="h"></span>
                         </template>
                       </div>
-                      <div class="cc-sprint-card__empty" x-show="!sprint.highlights || !sprint.highlights.length" x-text="sprint.status === 'planejado' ? 'Escopo a definir' : 'Sem destaques'"></div>
+                      <div class="op-cc-sprint-card__empty" x-show="!sprint.highlights || !sprint.highlights.length" x-text="sprint.status === 'planejado' ? 'Escopo a definir' : 'Sem destaques'"></div>
 
                     </div>
                   </template>
