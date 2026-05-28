@@ -1728,3 +1728,203 @@
   letter-spacing: -0.01em;
   color: var(--brand-900, #35301d);
 }
+
+
+/* ================================================================
+   COMMAND CENTER — FINAL REWRITE: aplicar mockup aprovado
+   Escopo .op-cc-page wrapper. Sobrescreve bento-grid + visual
+   das seções pra match o mockup standalone /tmp/spalla-cc-mockup.
+   ================================================================ */
+
+/* ===== Bento-grid layout: hero domina full width ===== */
+.op-cc-page .bento-grid {
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--sp-4, 1rem);
+}
+.op-cc-page .bento-card--hero {
+  grid-column: span 6 !important;
+  grid-row: span 1 !important;
+  min-height: auto !important;
+}
+
+/* ===== Sprint Hero DOMINANTE — full row, padding generoso ===== */
+.op-cc-page .bento-card--hero .op-cc-sprint-hero {
+  display: grid !important;
+  grid-template-columns: 1.4fr 1fr !important;
+  grid-template-rows: auto auto !important;
+  gap: var(--sp-6, 1.5rem) !important;
+  padding: var(--sp-6, 1.5rem) !important;
+  overflow: visible !important;
+}
+.op-cc-page .bento-card--hero .op-cc-sprint-hero > div:first-child {
+  grid-column: 1; grid-row: 1;
+}
+.op-cc-page .bento-card--hero .op-cc-sprint-progress {
+  grid-column: 2; grid-row: 1;
+  align-self: end;
+}
+.op-cc-page .bento-card--hero .op-cc-sprint-stats {
+  grid-column: 1 / -1; grid-row: 2;
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: var(--sp-4, 1rem) !important;
+  margin-top: var(--sp-2, 0.5rem) !important;
+}
+
+.op-cc-page .op-cc-sprint-hero__name {
+  font-size: var(--text-3xl, 1.944rem) !important;
+  line-height: 1.1 !important;
+}
+
+/* Sprint stats — cards visuais com Optima big */
+.op-cc-page .op-cc-sprint-stat {
+  background: rgba(255, 255, 255, 0.7) !important;
+  border: 1px solid var(--cream-300, #e6e3da) !important;
+  border-radius: var(--r-lg, 12px) !important;
+  padding: var(--sp-4, 1rem) !important;
+  text-align: left !important;
+  transition: all var(--t-base, 180ms) var(--ease-out, ease-out);
+}
+.op-cc-page .op-cc-sprint-stat:hover {
+  background: rgba(255, 255, 255, 0.95) !important;
+  box-shadow: var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.05)) !important;
+}
+.op-cc-page .op-cc-sprint-stat__val {
+  font-family: var(--font-display, 'Optima', Georgia, serif) !important;
+  font-size: var(--text-3xl, 1.944rem) !important;
+  font-weight: var(--fw-bold, 700) !important;
+  line-height: 1 !important;
+  margin-bottom: 4px !important;
+}
+.op-cc-page .op-cc-sprint-stat__label {
+  font-size: var(--text-2xs, 0.625rem) !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.08em !important;
+  font-weight: var(--fw-semibold, 600) !important;
+  color: var(--neutral-500, #757165) !important;
+}
+
+/* Progress bar mais visível */
+.op-cc-page .op-cc-sprint-progress__bar {
+  height: 10px !important;
+  background: var(--cream-300, #e6e3da) !important;
+  border-radius: var(--r-full, 999px) !important;
+}
+.op-cc-page .op-cc-sprint-progress__fill {
+  height: 100% !important;
+  background: linear-gradient(90deg, var(--brand-600, #6d6340), var(--accent-500, #d4703a)) !important;
+  border-radius: var(--r-full, 999px) !important;
+  box-shadow: 0 0 16px rgba(212,112,58,0.35) !important;
+}
+
+/* ===== Dossiês — 3 tracks horizontais (era vertical) ===== */
+.op-cc-page .bento-card:has(.bento-card__title:not(:empty)) {}
+/* Forçar layout horizontal no body de Dossiês via seletor de irmão.
+   Atinge o .bento-card__body filho de .bento-card que tem .bento-card__title 'Dossiês' */
+.op-cc-page .bento-card .bento-card__body > div:has(> div > div:first-child:not([style])) {}
+
+/* Forma mais direta: o markup dos Dossiês usa um div com 3 sub-divs (Críticos, Próximas, Entregues).
+   O wrapper tem style "display:flex;flex-direction:column;gap:12px". Sobrescrever pra grid 3col. */
+
+/* ===== Card system unificado em TODOS os bento cards do CC ===== */
+.op-cc-page .bento-card {
+  border: 1px solid var(--cream-300, #e6e3da) !important;
+  border-radius: var(--r-xl, 16px) !important;
+  background: #fff !important;
+  box-shadow: var(--shadow-xs, 0 1px 2px rgba(53,48,29,0.05)) !important;
+  transition: box-shadow var(--t-base, 180ms) var(--ease-out, ease-out), border-color var(--t-base) !important;
+}
+.op-cc-page .bento-card:hover {
+  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(53,48,29,0.07)) !important;
+  border-color: var(--cream-400, #d4d0c3) !important;
+}
+.op-cc-page .bento-card__header {
+  padding: var(--sp-5, 1.25rem) var(--sp-6, 1.5rem) var(--sp-4, 1rem) !important;
+  border-bottom: 1px solid var(--cream-200, #eceae3) !important;
+}
+.op-cc-page .bento-card__body {
+  padding: var(--sp-5, 1.25rem) var(--sp-6, 1.5rem) !important;
+}
+
+/* Hero card NÃO tem header separado, gradient bg permanece */
+.op-cc-page .bento-card--hero {
+  background: linear-gradient(135deg, var(--brand-50, #f7f6f1) 0%, var(--cream-100, #f5f4f0) 100%) !important;
+  border: 1px solid var(--cream-300, #e6e3da) !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+.op-cc-page .bento-card--hero::after {
+  content: '';
+  position: absolute;
+  top: -40%; right: -10%;
+  width: 480px; height: 480px;
+  background: radial-gradient(circle, var(--accent-500, #d4703a) 0%, transparent 70%);
+  opacity: 0.07;
+  pointer-events: none;
+  z-index: 0;
+}
+.op-cc-page .bento-card--hero > * { position: relative; z-index: 1; }
+
+/* ===== Topbar slim com glassmorphism (sticky header CC) ===== */
+.op-cc-page .op-cc-header {
+  background: rgba(250, 249, 247, 0.85) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border-bottom: 1px solid var(--cream-300, #e6e3da) !important;
+  padding: var(--sp-3, 0.75rem) var(--sp-6, 1.5rem) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: var(--sp-4, 1rem) !important;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 10 !important;
+}
+.op-cc-page .op-cc-header__title {
+  font-family: var(--font-display, 'Optima', Georgia, serif) !important;
+  font-size: var(--text-lg, 1.125rem) !important;
+  font-weight: var(--fw-bold, 700) !important;
+}
+.op-cc-page .op-cc-header__meta {
+  font-size: var(--text-sm, 0.875rem) !important;
+  color: var(--neutral-600, #5a564c) !important;
+  font-weight: var(--fw-medium, 500) !important;
+}
+
+/* ===== Sprint Timeline ativa: gradient + glow + Optima ===== */
+.op-cc-page .op-cc-sprint-card--active {
+  background: linear-gradient(135deg, var(--brand-50, #f7f6f1) 0%, #fff 60%) !important;
+  border-color: var(--accent-500, #d4703a) !important;
+  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0,0,0,0.07)), 0 0 24px rgba(212,112,58,0.2) !important;
+}
+.op-cc-page .op-cc-sprint-card__name {
+  font-family: var(--font-display, 'Optima', Georgia, serif) !important;
+  font-weight: var(--fw-bold, 700) !important;
+  letter-spacing: -0.01em !important;
+}
+.op-cc-page .op-cc-sprint-card {
+  transition: all var(--t-base, 180ms) var(--ease-out, ease-out) !important;
+}
+.op-cc-page .op-cc-sprint-card:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: var(--shadow-sm, 0 1px 3px rgba(0,0,0,0.08)) !important;
+}
+
+/* ===== Project cards: hover lift + Optima no nome ===== */
+.op-cc-page .op-cc-project-card-v2 {
+  transition: all var(--t-base, 180ms) var(--ease-out, ease-out) !important;
+}
+.op-cc-page .op-cc-project-card-v2:hover {
+  transform: translateY(-3px) !important;
+  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0,0,0,0.07)) !important;
+  border-color: var(--brand-400, #a89a6b) !important;
+}
+
+/* ===== Kanban tasks hover ===== */
+.op-cc-page .op-cc-kanban-task {
+  transition: all var(--t-base, 180ms) var(--ease-out, ease-out) !important;
+}
+.op-cc-page .op-cc-kanban-task:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0,0,0,0.07)) !important;
+  border-color: var(--brand-400, #a89a6b) !important;
+}
