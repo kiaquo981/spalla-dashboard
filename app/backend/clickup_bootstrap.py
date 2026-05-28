@@ -541,49 +541,61 @@ def _run_phase(
 def _smoke_probe_write_read(supa_fn: Callable, job_id: str) -> None:
     """E0.S10 — Probe write+read end-to-end ANTES de processar workspace.
 
-    Escreve 1 row em god_clickup_sync_state com scope='probe', lê de volta,
-    e DELETA. Se write/read não funcionar (RLS bloqueio silencioso, schema
-    mismatch, key inválida), raise antes de gastar horas processando ClickUp.
+    Escreve 1 row em god_clickup_sync_state com scope='bootstrap' e
+    scope_id='probe:<job>:<ts>' (prefixado pra distinguir do bootstrap real),
+    lê de volta, e DELETA. Se write/read não funcionar (RLS bloqueio silencioso,
+    schema mismatch, key inválida), raise antes de gastar horas processando ClickUp.
 
-    Por que god_clickup_sync_state: tabela já usada pelo próprio bootstrap pra
-    persistir progresso. Se essa não funciona, NADA funciona.
+    Por que scope='bootstrap' e não 'probe': a CHECK constraint da tabela
+    (migration 20260527010100) só permite scope IN ('global','list','folder',
+    'space','bootstrap'). Usar 'probe' faria TODA execução falhar com HTTP 400
+    independente da infra estar saudável (mismatch código×schema descoberto
+    28/05). scope_id prefixado com 'probe:' garante zero colisão com o bootstrap
+    real (que usa scope_id=<job_uuid> puro) e permite GC fácil de probes órfãos.
 
     Raises RuntimeError se write retornar 0 rows OU read retornar lista vazia.
     """
     probe_scope_id = f"probe:{job_id}:{int(time.time())}"
     probe_body = {
-        'scope': 'probe',
+        'scope': 'bootstrap',
         'scope_id': probe_scope_id,
         'last_synced_at_ms': 0,
         'metadata': {'kind': 'smoke_probe', 'created_for_job': job_id},
     }
-    # Step 1: INSERT
-    resp = supa_fn('POST', 'god_clickup_sync_state', probe_body)
-    status = getattr(resp, 'status_code', None)
-    if status is not None and status not in (200, 201):
-        raise RuntimeError(
-            f"smoke probe INSERT failed: HTTP {status} — possible RLS block or "
-            f"auth issue (check SUPABASE_SERVICE_KEY in Railway env). resp={resp!r}"
-        )
-    if isinstance(resp, list) and not resp:
-        raise RuntimeError(
-            "smoke probe INSERT returned empty list — RLS silent block "
-            "(likely SUPABASE_SERVICE_KEY missing or policy not allowing role)"
-        )
-    # Step 2: SELECT pra confirmar leitura
-    check = supa_fn('GET',
-                    f"god_clickup_sync_state?scope=eq.probe&scope_id=eq.{probe_scope_id}")
-    if not check or (isinstance(check, list) and not check):
-        raise RuntimeError(
-            "smoke probe SELECT returned empty — write claimed success but row "
-            "not persisted (transaction rolled back? RLS read block?)"
-        )
-    # Step 3: CLEANUP (delete probe row)
     try:
-        supa_fn('DELETE',
-                f"god_clickup_sync_state?scope=eq.probe&scope_id=eq.{probe_scope_id}")
-    except Exception as cleanup_err:  # noqa: BLE001
-        log.warning('smoke probe cleanup failed (non-fatal): %s', cleanup_err)
+        # Step 1: INSERT
+        resp = supa_fn('POST', 'god_clickup_sync_state', probe_body)
+        status = getattr(resp, 'status_code', None)
+        if status is not None and status not in (200, 201):
+            raise RuntimeError(
+                f"smoke probe INSERT failed: HTTP {status} — possible RLS block or "
+                f"auth issue (check SUPABASE_SERVICE_KEY in Railway env). resp={resp!r}"
+            )
+        if isinstance(resp, list) and not resp:
+            raise RuntimeError(
+                "smoke probe INSERT returned empty list — RLS silent block "
+                "(likely SUPABASE_SERVICE_KEY missing or policy not allowing role)"
+            )
+        # Step 2: SELECT pra confirmar leitura
+        check = supa_fn(
+            'GET',
+            f"god_clickup_sync_state?scope=eq.bootstrap&scope_id=eq.{probe_scope_id}",
+        )
+        if not check or (isinstance(check, list) and not check):
+            raise RuntimeError(
+                "smoke probe SELECT returned empty — write claimed success but row "
+                "not persisted (transaction rolled back? RLS read block?)"
+            )
+    finally:
+        # Step 3: CLEANUP (delete probe row) — executa mesmo se INSERT/SELECT raise,
+        # pra não vazar row de probe no Supabase se o write parcial deu certo.
+        try:
+            supa_fn(
+                'DELETE',
+                f"god_clickup_sync_state?scope=eq.bootstrap&scope_id=eq.{probe_scope_id}",
+            )
+        except Exception as cleanup_err:  # noqa: BLE001
+            log.warning('smoke probe cleanup failed (non-fatal): %s', cleanup_err)
     log.info('smoke probe OK: write+read functional')
 
 
