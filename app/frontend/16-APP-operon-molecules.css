@@ -1551,12 +1551,20 @@
    zero impacto em outras páginas do dashboard.
    ================================================================ */
 
-/* ===== Tipografia: titles em Optima ===== */
+/* ===== Tipografia: titles em Optima =====
+   13-APP-styles.css carrega DEPOIS de molecules e tem `.bento-card__title`
+   com font-size:13px + uppercase + cinza. Precisamos sobrescrever todas
+   essas propriedades aqui, com !important pra garantir vitoria mesmo com
+   styles.css carregando depois.
+*/
 .cc-page .bento-card__title {
-  font-family: var(--font-display, 'Optima', 'Palatino Linotype', Georgia, serif);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--brand-900, #35301d);
+  font-family: var(--font-display, 'Optima', 'Palatino Linotype', Georgia, serif) !important;
+  font-size: var(--text-lg, 1.125rem) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+  text-transform: none !important;
+  color: var(--brand-900, #35301d) !important;
+  line-height: 1.25 !important;
 }
 
 /* ===== Sprint Hero — visual dominante =====
@@ -1588,19 +1596,19 @@
 }
 
 .cc-page .op-cc-sprint-hero__name {
-  font-family: var(--font-display, 'Optima', Georgia, serif);
-  font-size: var(--text-2xl, 1.62rem);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--brand-900, #35301d);
-  line-height: 1.15;
-  margin-top: 4px;
+  font-family: var(--font-display, 'Optima', Georgia, serif) !important;
+  font-size: var(--text-2xl, 1.62rem) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--brand-900, #35301d) !important;
+  line-height: 1.15 !important;
+  margin-top: 4px !important;
 }
 .cc-page .op-cc-sprint-hero__dates {
-  font-size: var(--text-sm, 0.875rem);
-  color: var(--neutral-600, #5a564c);
-  font-weight: 500;
-  margin-top: 2px;
+  font-size: var(--text-sm, 0.875rem) !important;
+  color: var(--neutral-600, #5a564c) !important;
+  font-weight: 500 !important;
+  margin-top: 2px !important;
 }
 
 /* Progress bar mais gordo com gradient + glow */
