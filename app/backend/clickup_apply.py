@@ -178,24 +178,52 @@ def _upsert_god_task(t: dict, source: str, supa_fn: Callable, dry_run: bool) -> 
     """UPSERT-or-INSERT em god_tasks via on_conflict=operon_id (AC3).
 
     Retorna {'id': internal_id|None, '_is_new': bool, 'operon_id': str}.
-    Em dry_run: assume _is_new=True (criação) pra contar via outcome corretamente."""
+    Em dry_run: assume _is_new=True (criação) pra contar via outcome corretamente.
+
+    E0.S10 fix: schema mismatch corrigido + validação de status_code.
+    Bug original (descoberto 2026-05-28 após bootstrap real escrever 0 rows):
+    body incluía colunas inexistentes: 'name' (correto: 'titulo'), 'folder_id'
+    (não existe — só clickup_folder_id PR #714), 'date_created'/'date_updated'
+    (criadas automaticamente pelo Postgres como created_at/updated_at). PostgREST
+    retornava 400 silencioso. Sem checagem de status_code, função retornava
+    {'id': None, ...} e apply_task_snapshot incrementava counter assumindo sucesso.
+    Resultado: bootstrap "finished" com counter=3275 mas god_tasks vazio.
+    Fix: usar nomes reais do schema + raise se status não OK + sample audit."""
     operon_id = str(t['id'])
     list_info = t.get('list') or {}
-    folder_info = t.get('folder') or {}
     space_info = t.get('space') or {}
 
+    # Mapear payload ClickUp pro schema REAL de god_tasks (sql/migrations/07 + PR #714).
+    # Colunas válidas: id, titulo, descricao, status, prioridade, responsavel, acompanhante,
+    # mentorado_id, mentorado_nome, data_inicio, data_fim, space_id, list_id, parent_task_id,
+    # tags, fonte, doc_link, created_at, updated_at, created_by, operon_id, clickup_url,
+    # clickup_synced_at, + 12 extensões PR #714 (due_date_ts, archived, clickup_status_id,
+    # clickup_status_label, clickup_list_id, clickup_folder_id, clickup_parent_id,
+    # last_event_id, webhook_version, start_date_ts, time_estimate_ms, time_spent_ms).
     body = {
         'operon_id': operon_id,
-        'name': t.get('name'),
-        'status': (t.get('status') or {}).get('status') if isinstance(t.get('status'), dict) else t.get('status'),
-        'list_id': list_info.get('id'),
-        'folder_id': folder_info.get('id'),
+        'titulo': t.get('name') or '(sem título)',  # NOT NULL no schema
+        'status': _extract_status(t),
+        'list_id': list_info.get('id'),  # TEXT (string ClickUp ID)
         'space_id': space_info.get('id'),
         'mentorado_id': _resolve_mentorado_id(t),
-        'date_created': t.get('date_created'),
-        'date_updated': t.get('date_updated'),
+        'fonte': source,  # 'webhook'/'reconcile'/'bootstrap'/'manual'
         'clickup_synced_at': _now_iso(),
+        # Extensões PR #714 — preservam payload ClickUp completo
+        'clickup_status_id': _extract_status_id(t),
+        'clickup_status_label': _extract_status(t),
+        'clickup_list_id': list_info.get('id'),
+        'clickup_folder_id': (t.get('folder') or {}).get('id'),
+        'clickup_parent_id': t.get('parent'),
+        'due_date_ts': _to_int_or_none(t.get('due_date')),
+        'start_date_ts': _to_int_or_none(t.get('start_date')),
+        'time_estimate_ms': _to_int_or_none(t.get('time_estimate')),
+        'time_spent_ms': _to_int_or_none(t.get('time_spent')),
+        'archived': bool(t.get('archived', False)),
     }
+    # Remover keys None — PostgREST não aceita null em colunas NOT NULL sem default,
+    # e bloating do INSERT desnecessário
+    body = {k: v for k, v in body.items() if v is not None}
 
     if dry_run:
         return {'id': None, '_is_new': True, 'operon_id': operon_id}
@@ -210,13 +238,29 @@ def _upsert_god_task(t: dict, source: str, supa_fn: Callable, dry_run: bool) -> 
     status = getattr(resp, 'status_code', None)
     rows = resp if isinstance(resp, list) else (resp if isinstance(resp, dict) else None)
 
+    # E0.S10 fix: validação rigorosa de status_code + corpo
+    # Sem isso, schema mismatch silencioso (BR-2 + S10) passa batido.
+    if status is not None and status not in (200, 201):
+        err_msg = None
+        if isinstance(rows, dict):
+            err_msg = rows.get('error') or rows.get('message') or str(rows)[:200]
+        raise RuntimeError(
+            f"god_tasks UPSERT failed: HTTP {status} operon_id={operon_id} "
+            f"body_keys={sorted(body.keys())} resp={err_msg!r}"
+        )
+    if isinstance(rows, list) and not rows:
+        # PostgREST com Prefer: return=representation deveria devolver a row inserida.
+        # Lista vazia = RLS bloqueou ou erro silencioso. Raise pra parar bootstrap.
+        raise RuntimeError(
+            f"god_tasks UPSERT returned empty list — possible RLS block or schema mismatch. "
+            f"operon_id={operon_id} status={status} body_keys={sorted(body.keys())}"
+        )
+
     is_new = False
     internal_id = None
     if isinstance(rows, list) and rows:
         row = rows[0]
         internal_id = row.get('id')
-        # Heurística: created_at == updated_at → recém-criada.
-        # Supabase retorna created_at/updated_at automáticos quando colunas existem.
         ca = row.get('created_at')
         ua = row.get('updated_at')
         if status == 201:
@@ -227,7 +271,40 @@ def _upsert_god_task(t: dict, source: str, supa_fn: Callable, dry_run: bool) -> 
         internal_id = rows.get('id')
         is_new = (status == 201)
 
+    if internal_id is None:
+        # Mesmo com 200/201 e lista não vazia, se row sem 'id' = bug pior
+        raise RuntimeError(
+            f"god_tasks UPSERT returned row sem 'id' field — schema unexpected. "
+            f"operon_id={operon_id} status={status} row_keys={sorted(rows[0].keys()) if rows else []}"
+        )
+
     return {'id': internal_id, '_is_new': is_new, 'operon_id': operon_id}
+
+
+def _extract_status(t: dict) -> Optional[str]:
+    """Extrai label de status do payload ClickUp."""
+    s = t.get('status')
+    if isinstance(s, dict):
+        return s.get('status') or s.get('label')
+    return s if isinstance(s, str) else None
+
+
+def _extract_status_id(t: dict) -> Optional[str]:
+    """Extrai ID interno do status no ClickUp."""
+    s = t.get('status')
+    if isinstance(s, dict):
+        return s.get('id')
+    return None
+
+
+def _to_int_or_none(v: Any) -> Optional[int]:
+    """Converte payload ClickUp (string ou int em ms) pra BIGINT, ou None."""
+    if v is None or v == '':
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------

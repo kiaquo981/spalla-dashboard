@@ -70,12 +70,23 @@ class MockSupaFn:
             if self.fail_exec_sql:
                 raise RuntimeError('PGRST202: exec_sql not found')
             return []
+        # E0.S10 smoke probe simula write+read OK:
+        # POST god_clickup_sync_state retorna lista com row (não vazia)
+        # GET god_clickup_sync_state?scope=eq.probe retorna lista com row
         if path.startswith('god_clickup_sync_state'):
-            if isinstance(body, dict):
+            if method == 'POST' and isinstance(body, dict):
                 self.last_sync_state = body
                 self.sync_state_history.append(body)
-            return []
-        if path.startswith('god_clickup_sync_state?'):
+                # Simula PostgREST return=representation com 1 row
+                return [{'id': len(self.sync_state_history),
+                        'scope': body.get('scope', 'bootstrap'),
+                        'scope_id': body.get('scope_id', 'mock'),
+                        **body}]
+            if method == 'GET' and 'scope=eq.probe' in path:
+                # Smoke probe SELECT: retorna row pra simular write OK
+                return [{'scope': 'probe', 'scope_id': 'mock-probe-id'}]
+            if method == 'DELETE':
+                return []
             return []
         return []
 
@@ -495,9 +506,12 @@ def test_run_bootstrap_sync_state_created_with_scope_bootstrap(_patch_apply_task
     clickup = MockClickUp()
     run_bootstrap(team_id='t', dry_run=False, scope='full',
                   job_id='j-progress', _supa_fn=supa, _clickup=clickup)
+    # Filtrar SÓ os writes de bootstrap (smoke probe E0.S10 também escreve em
+    # god_clickup_sync_state com scope='probe' — não conta pra este teste)
     sync_writes = [c for c in supa.calls
                    if c['method'] == 'POST'
-                   and c['path'].startswith('god_clickup_sync_state')]
+                   and c['path'].startswith('god_clickup_sync_state')
+                   and c.get('body', {}).get('scope') == 'bootstrap']
     assert len(sync_writes) >= 2
     # All carry scope='bootstrap' and the right scope_id
     for c in sync_writes:
