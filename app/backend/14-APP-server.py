@@ -1508,6 +1508,49 @@ def supabase_request(method, path, body=None, _retries=3, _backoff=1.0, extra_pr
     return last_error or SupabaseResponse({'error': 'Max retries exceeded'}, 500)
 
 
+def _get_active_sprint_from_god_lists():
+    """Retorna sprint ativa de god_lists (tipo='sprint', ativo=true).
+
+    Prioridade:
+      1) Sprint cujo intervalo [sprint_inicio, sprint_fim] contém hoje (UTC).
+      2) Sprint com sprint_status='ativo' mais recente.
+      3) Sprint mais recente em geral (defensivo).
+
+    Retorna dict {id, nome, inicio, fim} ou None se Supabase indisponível
+    ou sem sprints cadastradas.
+    """
+    rows = supabase_request(
+        'GET',
+        'god_lists?tipo=eq.sprint&ativo=eq.true'
+        '&select=id,nome,sprint_inicio,sprint_fim,sprint_status'
+        '&order=sprint_inicio.desc',
+    )
+    if not supa_ok(rows):
+        return None
+    sprints = list(rows)
+    if not sprints:
+        return None
+
+    today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+    def _shape(s):
+        return {
+            'id': s.get('id'),
+            'nome': s.get('nome'),
+            'inicio': s.get('sprint_inicio'),
+            'fim': s.get('sprint_fim'),
+        }
+
+    for s in sprints:
+        ini, fim = s.get('sprint_inicio'), s.get('sprint_fim')
+        if ini and fim and ini <= today_str <= fim:
+            return _shape(s)
+    for s in sprints:
+        if s.get('sprint_status') == 'ativo':
+            return _shape(s)
+    return _shape(sprints[0])
+
+
 def get_mentees_with_email():
     """Fetch mentorados with email from Supabase"""
     return supabase_request('GET', 'mentorados?select=id,nome,email,instagram,fase_jornada,cohort,trilha&email=not.is.null&order=nome')
@@ -2582,19 +2625,23 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({'error': 'CLICKUP_API_TOKEN not configured'}, 500)
             return
 
-        # All known lists — sprint lists + main backlog
-        sprint_lists = [
-            {'id': '901113377455', 'list_id': '901113377455', 'nome': 'Sprint 1 (3/16 - 3/22)', 'inicio': '2026-03-16', 'fim': '2026-03-22'},
-            {'id': '901113377456', 'list_id': '901113377456', 'nome': 'Sprint 2 (3/23 - 3/29)', 'inicio': '2026-03-23', 'fim': '2026-03-29'},
-            {'id': '901113377457', 'list_id': '901113377457', 'nome': 'Sprint 3 (3/30 - 4/5)',  'inicio': '2026-03-30', 'fim': '2026-04-05'},
-        ]
-        main_list = {'id': '901113375992', 'list_id': '901113375992', 'nome': 'Backlog Geral', 'inicio': '2026-01-01', 'fim': '2099-12-31'}
-
-        today_str = datetime.now(timezone.utc).strftime('%Y-%m-%d')
-        active = next(
-            (s for s in sprint_lists if s['inicio'] <= today_str <= s['fim']),
-            sprint_lists[-1]  # Fallback to last sprint if none matches today
-        )
+        # Sprint ativa vem de Supabase god_lists (fonte canônica desde Sprint 4+).
+        # Sprints 1-3 antigas eram listas ClickUp; sprints 4+ existem só em god_lists.
+        # Em ambos os casos as tasks correntes vivem no Backlog Geral ClickUp e o
+        # vínculo task↔sprint é feito pelo frontend via god_tasks.sprint_id.
+        main_list = {
+            'id': '901113375992',
+            'list_id': '901113375992',
+            'nome': 'Backlog Geral',
+            'inicio': '2026-01-01',
+            'fim': '2099-12-31',
+        }
+        active = _get_active_sprint_from_god_lists() or {
+            'id': main_list['id'],
+            'nome': main_list['nome'],
+            'inicio': main_list['inicio'],
+            'fim': main_list['fim'],
+        }
 
         headers = {'Authorization': token, 'Content-Type': 'application/json'}
 
@@ -2616,27 +2663,13 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             return 'backlog'
 
         try:
-            # Fetch sprint tasks
+            # Tasks correntes vivem no Backlog Geral ClickUp.
+            # Filtro task↔sprint é feito no frontend via god_tasks.sprint_id.
             data = clickup_get(
-                f"https://api.clickup.com/api/v2/list/{active['list_id']}/task"
+                f"https://api.clickup.com/api/v2/list/{main_list['list_id']}/task"
                 f"?include_closed=true&subtasks=true&page=0"
             )
             all_items = data.get('tasks', [])
-
-            # Also fetch main-list (backlog) and merge — sprint stays as active reference
-            if main_list['list_id'] != active['list_id']:
-                try:
-                    backlog_data = clickup_get(
-                        f"https://api.clickup.com/api/v2/list/{main_list['list_id']}/task"
-                        f"?include_closed=true&subtasks=true&page=0"
-                    )
-                    # Add backlog tasks that aren't already in the sprint
-                    sprint_ids = {t['id'] for t in all_items}
-                    for t in backlog_data.get('tasks', []):
-                        if t['id'] not in sprint_ids:
-                            all_items.append(t)
-                except Exception:
-                    pass  # Non-fatal: backlog fetch failure doesn't block sprint view
         except Exception as e:
             self._send_json({'error': f'ClickUp API error: {e}'}, 502)
             return
