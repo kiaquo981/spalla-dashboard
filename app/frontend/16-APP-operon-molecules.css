@@ -2317,3 +2317,45 @@
   position: relative !important;
   overflow: hidden !important;
 }
+
+/* ================================================================
+   FIX v19: respiro entre cards + altura minima generosa
+   Problema: cards muito juntos + Activity Recente "lá no fundo"
+   por duplicação que causava auto-placement quebrado.
+   ================================================================ */
+
+/* Gap generoso: 32px (era 24px) — respiração visual clara */
+.op-cc-page .bento-grid {
+  gap: var(--sp-8, 2rem) !important;
+  row-gap: var(--sp-8, 2rem) !important;
+  grid-auto-rows: minmax(auto, max-content) !important;
+}
+
+/* Garantir que cada bento-card tem altura natural baseada em conteúdo */
+.op-cc-page .bento-card {
+  min-height: 12rem;
+  height: auto !important;
+}
+
+/* Activity Recente hero — height controlado pelo conteúdo, scroll interno OK */
+.op-cc-page .bento-card--hero {
+  min-height: 16rem !important;
+}
+
+/* Garantir que body do bento card faz flex correto sem comer overflow do pai */
+.op-cc-page .bento-card__body {
+  flex: 1 1 auto !important;
+  min-height: 0;
+}
+
+/* Espaçamento entre header e body dos cards (estava colado) */
+.op-cc-page .bento-card__header {
+  padding: var(--sp-5, 1.25rem) var(--sp-5, 1.25rem) var(--sp-3, 0.75rem) !important;
+  border-bottom: 1px solid var(--cream-200, #ebe8de);
+  margin-bottom: var(--sp-3, 0.75rem);
+}
+
+/* Padding generoso no body */
+.op-cc-page .bento-card__body {
+  padding: 0 var(--sp-5, 1.25rem) var(--sp-5, 1.25rem) !important;
+}
