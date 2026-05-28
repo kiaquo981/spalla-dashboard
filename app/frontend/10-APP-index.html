@@ -708,7 +708,7 @@
                     <!-- Cards grid -->
                     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">
                       <template x-for="m in group.items" :key="m.id">
-                        <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;transition:box-shadow .15s" :style="m.urgency >= 15 ? 'border-left:3px solid #ef4444' : m.urgency >= 5 ? 'border-left:3px solid #f59e0b' : 'border-left:3px solid #10b981'">
+                        <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;transition:box-shadow .15s" :style="m.urgency >= 15 ? 'border-left:3px solid var(--danger)' : m.urgency >= 5 ? 'border-left:3px solid var(--warning)' : 'border-left:3px solid var(--success)'">
                           <!-- Card header — always visible, clickable -->
                           <div style="padding:10px 12px;cursor:pointer;display:flex;align-items:flex-start;gap:10px" @click="ccBoardToggle(m.id)">
                             <!-- Avatar -->
@@ -725,7 +725,7 @@
                               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                                 <!-- Call urgency -->
                                 <span style="font-size:11px;display:flex;align-items:center;gap:3px"
-                                      :style="m.diasSemCall >= 30 ? 'color:#ef4444' : m.diasSemCall >= 14 ? 'color:#f59e0b' : 'color:var(--neutral-500)'">
+                                      :style="m.diasSemCall >= 30 ? 'color:var(--danger)' : m.diasSemCall >= 14 ? 'color:var(--warning)' : 'color:var(--neutral-500)'">
                                   <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 4h2v5H7V4zm0 6h2v2H7v-2z"/></svg>
                                   <span x-text="m.diasSemCall >= 999 ? 'Sem call' : m.diasSemCall + 'd sem call'"></span>
                                 </span>
@@ -745,18 +745,18 @@
                           </div>
                           <!-- Expanded detail (lazy: only renders when expanded) -->
                           <template x-if="ui.ccBoardExpanded[m.id]">
-                          <div style="border-top:1px solid var(--neutral-100);padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--neutral-50,#faf9f7)">
+                          <div style="border-top:1px solid var(--neutral-100);padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--neutral-50,var(--cream-50))">
 
                             <!-- Onboarding progress (only if in onboarding) -->
                             <div x-show="m.fase === 'onboarding' && ccBoardOb(m.id)" style="display:flex;flex-direction:column;gap:4px">
                               <div style="display:flex;justify-content:space-between;align-items:center">
                                 <span style="font-size:11px;font-weight:600;color:var(--neutral-700)" x-text="ccBoardOb(m.id)?.etapa_atual || 'Onboarding'"></span>
-                                <span style="font-size:11px;font-weight:700;color:var(--brand-500,#10b981)" x-text="(ccBoardOb(m.id)?.progresso_pct || 0) + '%'"></span>
+                                <span style="font-size:11px;font-weight:700;color:var(--brand-500,var(--success))" x-text="(ccBoardOb(m.id)?.progresso_pct || 0) + '%'"></span>
                               </div>
                               <div style="height:6px;background:var(--neutral-200);border-radius:var(--r-full,99px);overflow:hidden">
-                                <div style="height:100%;background:var(--brand-500,#10b981);border-radius:var(--r-full,99px);transition:width .4s ease" :style="'width:' + (ccBoardOb(m.id)?.progresso_pct || 0) + '%'"></div>
+                                <div style="height:100%;background:var(--brand-500,var(--success));border-radius:var(--r-full,99px);transition:width .4s ease" :style="'width:' + (ccBoardOb(m.id)?.progresso_pct || 0) + '%'"></div>
                               </div>
-                              <span x-show="ccBoardOb(m.id)?.tarefas_atrasadas" style="font-size:10px;color:var(--danger,#ef4444)" x-text="(ccBoardOb(m.id)?.tarefas_atrasadas || 0) + ' atrasada(s) no onboarding'"></span>
+                              <span x-show="ccBoardOb(m.id)?.tarefas_atrasadas" style="font-size:10px;color:var(--danger,var(--danger))" x-text="(ccBoardOb(m.id)?.tarefas_atrasadas || 0) + ' atrasada(s) no onboarding'"></span>
                             </div>
 
                             <!-- Dossiê pipeline -->
@@ -783,7 +783,7 @@
                                 <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--neutral-400);margin-bottom:4px" x-text="'Equipe entrega (' + ccBoardTasks(m.id).equipe.length + ')'"></div>
                                 <template x-for="t in ccBoardTasks(m.id).equipe" :key="t.id">
                                   <div style="font-size:11px;color:var(--neutral-700);padding:2px 0;display:flex;align-items:center;gap:6px">
-                                    <span style="width:6px;height:6px;border-radius:50%;flex-shrink:0" :style="t.status === 'em_andamento' ? 'background:#f59e0b' : 'background:var(--neutral-300)'"></span>
+                                    <span style="width:6px;height:6px;border-radius:50%;flex-shrink:0" :style="t.status === 'em_andamento' ? 'background:var(--warning)' : 'background:var(--neutral-300)'"></span>
                                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="t.titulo"></span>
                                   </div>
                                 </template>
@@ -793,7 +793,7 @@
                                 <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--neutral-400);margin-bottom:4px" x-text="'Mentorado executa (' + ccBoardTasks(m.id).mentorado.length + ')'"></div>
                                 <template x-for="t in ccBoardTasks(m.id).mentorado" :key="t.id">
                                   <div style="font-size:11px;color:var(--neutral-700);padding:2px 0;display:flex;align-items:center;gap:6px">
-                                    <span style="width:6px;height:6px;border-radius:50%;flex-shrink:0" :style="t.status === 'em_andamento' ? 'background:#f59e0b' : 'background:var(--neutral-300)'"></span>
+                                    <span style="width:6px;height:6px;border-radius:50%;flex-shrink:0" :style="t.status === 'em_andamento' ? 'background:var(--warning)' : 'background:var(--neutral-300)'"></span>
                                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="t.titulo"></span>
                                   </div>
                                 </template>
@@ -846,15 +846,15 @@
                       <div class="cc-sprint-stat__label">Backlog</div>
                     </div>
                     <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val" style="color:#f59e0b" x-text="ccTasksByStatus().inProgress.length"></div>
+                      <div class="cc-sprint-stat__val" style="color:var(--warning)" x-text="ccTasksByStatus().inProgress.length"></div>
                       <div class="cc-sprint-stat__label">Em andamento</div>
                     </div>
                     <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val" style="color:#3b82f6" x-text="ccTasksByStatus().review.length"></div>
+                      <div class="cc-sprint-stat__val" style="color:var(--info)" x-text="ccTasksByStatus().review.length"></div>
                       <div class="cc-sprint-stat__label">Revisão</div>
                     </div>
                     <div class="cc-sprint-stat">
-                      <div class="cc-sprint-stat__val" style="color:#10b981" x-text="ccTasksByStatus().done.length"></div>
+                      <div class="cc-sprint-stat__val" style="color:var(--success)" x-text="ccTasksByStatus().done.length"></div>
                       <div class="cc-sprint-stat__label">Concluído</div>
                     </div>
                   </div>
@@ -877,17 +877,17 @@
                     </div>
                     <div style="display:flex;flex-direction:column;gap:10px">
                       <template x-for="member in (ui.ccDailyExpanded ? ccDailyMap() : ccDailyMap().slice(0,3))" :key="member.name">
-                        <div style="padding:9px 10px;background:var(--neutral-50,#faf9f7);border-radius:8px;border:1px solid var(--neutral-100,#f1ede6)">
+                        <div style="padding:9px 10px;background:var(--neutral-50,var(--cream-50));border-radius:8px;border:1px solid var(--neutral-100,#f1ede6)">
                           <!-- nome + avatar -->
                           <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px">
                             <div :style="'width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:#fff;flex-shrink:0;background:' + member.color" x-text="member.initial"></div>
                             <span style="font-size:11px;font-weight:700;color:var(--neutral-800);text-transform:capitalize" x-text="member.name"></span>
-                            <span x-show="member.bloqueios.length" style="font-size:9px;font-weight:700;color:#ef4444;margin-left:auto" x-text="'⚠ ' + member.bloqueios.length + ' bloqueio'"></span>
+                            <span x-show="member.bloqueios.length" style="font-size:9px;font-weight:700;color:var(--danger);margin-left:auto" x-text="'⚠ ' + member.bloqueios.length + ' bloqueio'"></span>
                           </div>
                           <!-- hoje -->
                           <template x-if="member.hoje.length">
                             <div style="margin-bottom:5px">
-                              <div style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#f59e0b;margin-bottom:3px">↗ Hoje</div>
+                              <div style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--warning);margin-bottom:3px">↗ Hoje</div>
                               <template x-for="(t,i) in member.hoje.slice(0,4)" :key="i">
                                 <div style="font-size:10px;color:var(--neutral-700);line-height:1.4;padding:1px 0 1px 8px" x-text="t.titulo || t.nome"></div>
                               </template>
@@ -897,7 +897,7 @@
                           <!-- ontem -->
                           <template x-if="member.ontem.length">
                             <div style="margin-bottom:5px">
-                              <div style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#10b981;margin-bottom:3px">✓ Ontem</div>
+                              <div style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--success);margin-bottom:3px">✓ Ontem</div>
                               <template x-for="(t,i) in member.ontem.slice(0,3)" :key="i">
                                 <div style="font-size:10px;color:var(--neutral-500);line-height:1.4;padding:1px 0 1px 8px;text-decoration:line-through" x-text="t.titulo || t.nome"></div>
                               </template>
@@ -907,12 +907,12 @@
                           <!-- bloqueios -->
                           <template x-if="member.bloqueios.length">
                             <div>
-                              <div style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#ef4444;margin-bottom:3px">⚠ Bloqueio</div>
+                              <div style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--danger);margin-bottom:3px">⚠ Bloqueio</div>
                               <template x-for="(t,i) in member.bloqueios.slice(0,2)" :key="i">
-                                <div style="padding:4px 8px;margin-bottom:3px;background:#fff5f5;border-left:2px solid #ef4444;border-radius:0 4px 4px 0">
+                                <div style="padding:4px 8px;margin-bottom:3px;background:var(--danger-light);border-left:2px solid var(--danger);border-radius:0 4px 4px 0">
                                   <div style="font-size:10px;font-weight:600;color:#991b1b;line-height:1.4" x-text="t.titulo || t.nome"></div>
                                   <template x-if="t.bloqueio_motivo">
-                                    <div style="font-size:9px;color:#ef4444;margin-top:2px;line-height:1.4" x-text="t.bloqueio_motivo"></div>
+                                    <div style="font-size:9px;color:var(--danger);margin-top:2px;line-height:1.4" x-text="t.bloqueio_motivo"></div>
                                   </template>
                                   <template x-if="t.bloqueio_responsavel">
                                     <div style="font-size:9px;color:#b45309;margin-top:1px" x-text="'&#128273; ' + t.bloqueio_responsavel"></div>
@@ -940,11 +940,11 @@
 
                 <!-- Prazos Criticos -->
                 <div>
-                  <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#c0392b;margin-bottom:6px">Prazos Criticos</div>
+                  <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--danger-dark);margin-bottom:6px">Prazos Criticos</div>
                   <div x-show="!dsNewsCriticos().length" style="font-size:11px;color:var(--text-secondary);padding:4px 0">Nenhum prazo critico ✅</div>
                   <div style="display:flex;flex-direction:column;gap:3px;padding-left:1px">
                     <template x-for="(d, i) in dsNewsCriticos().slice(0,5)" :key="'crit'+i">
-                      <div style="padding:6px 10px 6px 14px;border-radius:6px;cursor:pointer;border-left:4px solid;font-size:11px" :style="'border-color:' + (d.diff < 0 ? '#c0392b' : '#d68910') + ';background:' + (d.diff < 0 ? '#fdf0ef' : '#fef9e7')" @click="openDsDetail(d.producao_id)">
+                      <div style="padding:6px 10px 6px 14px;border-radius:6px;cursor:pointer;border-left:4px solid;font-size:11px" :style="'border-color:' + (d.diff < 0 ? 'var(--danger-dark)' : 'var(--warning-dark)') + ';background:' + (d.diff < 0 ? 'var(--danger-light)' : 'var(--warning-light)')" @click="openDsDetail(d.producao_id)">
                         <div style="display:flex;justify-content:space-between;align-items:center">
                           <strong x-text="d.mentorado_nome"></strong>
                           <span class="ds-deadline-badge ds-deadline-badge--sm" :class="d.diff < 0 ? 'ds-deadline--overdue' : 'ds-deadline--soon'" x-text="d.diff < 0 ? Math.abs(d.diff) + 'd atrasado' : d.diff === 0 ? 'HOJE' : d.diff + 'd'"></span>
@@ -962,7 +962,7 @@
                   <div style="display:flex;flex-direction:column;gap:3px">
                     <template x-for="(item, i) in dsNewsProximasApresentacoes().slice(0,5)" :key="'ent'+i">
                       <div style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;background:var(--ds-bg-subtle);cursor:pointer;font-size:11px" @click="openDsDetail(item.producao_id)">
-                        <span style="font-size:13px;font-weight:800;min-width:34px;text-align:center" :style="item.diff <= 0 ? 'color:#c0392b' : item.diff <= 3 ? 'color:#d68910' : 'color:var(--primary)'" x-text="dsFormatDate(item.data)"></span>
+                        <span style="font-size:13px;font-weight:800;min-width:34px;text-align:center" :style="item.diff <= 0 ? 'color:var(--danger-dark)' : item.diff <= 3 ? 'color:var(--warning-dark)' : 'color:var(--primary)'" x-text="dsFormatDate(item.data)"></span>
                         <div style="flex:1;min-width:0">
                           <div style="font-weight:600" x-text="item.mentorado_nome"></div>
                           <div style="font-size:9px;color:var(--text-secondary)" x-text="item.tipo"></div>
@@ -975,12 +975,12 @@
 
                 <!-- Entregues Esta Semana -->
                 <div>
-                  <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#059669;margin-bottom:6px">Entregues Esta Semana</div>
+                  <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--success-dark);margin-bottom:6px">Entregues Esta Semana</div>
                   <div x-show="!dsNewsEntregues().length" style="font-size:11px;color:var(--text-secondary);padding:4px 0">Nenhum esta semana</div>
                   <div style="display:flex;flex-direction:column;gap:3px">
                     <template x-for="(d, i) in dsNewsEntregues().slice(0,4)" :key="'done'+i">
                       <div style="display:flex;align-items:center;gap:6px;padding:4px 8px;background:#ecfdf5;border-radius:4px;cursor:pointer;font-size:11px" @click="openDsDetail(d.producao_id)">
-                        <span style="color:#059669" x-text="dsDocTipoConfig(d.tipo).icon"></span>
+                        <span style="color:var(--success-dark)" x-text="dsDocTipoConfig(d.tipo).icon"></span>
                         <strong style="color:#065f46" x-text="d.mentorado_nome"></strong>
                         <span style="color:#047857;margin-left:auto;font-size:10px" x-text="dsDocTipoConfig(d.tipo).label"></span>
                       </div>
@@ -1006,7 +1006,7 @@
                       <div style="flex:1;min-width:0">
                         <div style="font-size:12px;font-weight:600;color:#1a1a14" x-text="m.nome"></div>
                       </div>
-                      <span style="font-size:9px;color:#94a3b8" x-text="m.created_at ? new Date(m.created_at).toLocaleDateString('pt-BR', {day:'numeric', month:'short'}) : ''"></span>
+                      <span style="font-size:9px;color:var(--neutral-400)" x-text="m.created_at ? new Date(m.created_at).toLocaleDateString('pt-BR', {day:'numeric', month:'short'}) : ''"></span>
                     </div>
                   </template>
                 </div>
@@ -1062,25 +1062,25 @@
               </div>
               <div class="bento-card__body" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px">
                 <!-- Summary strip -->
-                <div style="display:flex;gap:16px;padding:8px 12px;background:var(--neutral-50,#faf9f7);border-radius:8px;font-size:11px">
+                <div style="display:flex;gap:16px;padding:8px 12px;background:var(--neutral-50,var(--cream-50));border-radius:8px;font-size:11px">
                   <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
                     <span style="font-size:18px;font-weight:700;color:var(--primary)" x-text="ccWaResumoSemana().totalInteracoes"></span>
                     <span style="color:var(--text-secondary)">Interacoes</span>
                   </div>
                   <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-                    <span style="font-size:18px;font-weight:700;color:#10b981" x-text="ccWaResumoSemana().mentoradosAtivos"></span>
+                    <span style="font-size:18px;font-weight:700;color:var(--success)" x-text="ccWaResumoSemana().mentoradosAtivos"></span>
                     <span style="color:var(--text-secondary)">Ativos</span>
                   </div>
                   <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-                    <span style="font-size:18px;font-weight:700" :style="ccWaResumoSemana().mentoradosInativos > 0 ? 'color:#ef4444' : 'color:var(--neutral-400)'" x-text="ccWaResumoSemana().mentoradosInativos"></span>
+                    <span style="font-size:18px;font-weight:700" :style="ccWaResumoSemana().mentoradosInativos > 0 ? 'color:var(--danger)' : 'color:var(--neutral-400)'" x-text="ccWaResumoSemana().mentoradosInativos"></span>
                     <span style="color:var(--text-secondary)">Inativos</span>
                   </div>
                   <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-                    <span style="font-size:18px;font-weight:700;color:#f59e0b" x-text="ccWaResumoSemana().celebracoes"></span>
+                    <span style="font-size:18px;font-weight:700;color:var(--warning)" x-text="ccWaResumoSemana().celebracoes"></span>
                     <span style="color:var(--text-secondary)">Vitorias</span>
                   </div>
                   <div x-show="ccWaResumoSemana().negativos > 0" style="display:flex;flex-direction:column;align-items:center;gap:2px">
-                    <span style="font-size:18px;font-weight:700;color:#ef4444" x-text="ccWaResumoSemana().negativos"></span>
+                    <span style="font-size:18px;font-weight:700;color:var(--danger)" x-text="ccWaResumoSemana().negativos"></span>
                     <span style="color:var(--text-secondary)">Negativos</span>
                   </div>
                 </div>
@@ -1089,7 +1089,7 @@
                 <div x-show="ccWaPendencias().length" style="display:flex;flex-direction:column;gap:4px;max-height:320px;overflow-y:auto">
                   <template x-for="m in ccWaPendencias()" :key="m.mentorado_id">
                     <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);cursor:pointer;transition:background .15s"
-                         @mouseover="$el.style.background='var(--neutral-50,#faf9f7)'" @mouseout="$el.style.background='transparent'"
+                         @mouseover="$el.style.background='var(--neutral-50,var(--cream-50))'" @mouseout="$el.style.background='transparent'"
                          @click="openDetail(m.mentorado_id)">
                       <!-- Avatar -->
                       <div style="width:32px;height:32px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff"
@@ -1107,7 +1107,7 @@
                       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0">
                         <span x-show="m.duvidas_sem_resposta" class="badge badge--xs badge--danger" x-text="m.duvidas_sem_resposta + ' duvida' + (m.duvidas_sem_resposta > 1 ? 's' : '')"></span>
                         <span x-show="m.pendencias_abertas && !m.duvidas_sem_resposta" class="badge badge--xs badge--warning" x-text="m.pendencias_abertas + ' pendencia' + (m.pendencias_abertas > 1 ? 's' : '')"></span>
-                        <span style="font-size:9px" :style="m.avg_horas_sem_resposta > 24 ? 'color:#ef4444;font-weight:700' : m.avg_horas_sem_resposta > 12 ? 'color:#f59e0b' : 'color:var(--neutral-400)'" x-text="m.avg_horas_sem_resposta ? Math.round(m.avg_horas_sem_resposta) + 'h sem resposta' : ''"></span>
+                        <span style="font-size:9px" :style="m.avg_horas_sem_resposta > 24 ? 'color:var(--danger);font-weight:700' : m.avg_horas_sem_resposta > 12 ? 'color:var(--warning)' : 'color:var(--neutral-400)'" x-text="m.avg_horas_sem_resposta ? Math.round(m.avg_horas_sem_resposta) + 'h sem resposta' : ''"></span>
                       </div>
                     </div>
                   </template>
@@ -1128,10 +1128,10 @@
               <div class="bento-card__body" style="overflow-y:auto;display:flex;flex-direction:column;gap:4px;max-height:360px">
                 <template x-for="a in ccWaAlertas()" :key="a.id">
                   <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);transition:background .15s"
-                       @mouseover="$el.style.background='var(--neutral-50,#faf9f7)'" @mouseout="$el.style.background='transparent'">
+                       @mouseover="$el.style.background='var(--neutral-50,var(--cream-50))'" @mouseout="$el.style.background='transparent'">
                     <!-- Severidade indicator -->
                     <div style="width:8px;height:8px;border-radius:50%;flex-shrink:0"
-                         :style="a.severidade === 'critico' ? 'background:#dc2626' : a.severidade === 'alto' ? 'background:#f59e0b' : a.severidade === 'medio' ? 'background:#3b82f6' : 'background:var(--neutral-300)'"></div>
+                         :style="a.severidade === 'critico' ? 'background:#dc2626' : a.severidade === 'alto' ? 'background:var(--warning)' : a.severidade === 'medio' ? 'background:var(--info)' : 'background:var(--neutral-300)'"></div>
                     <!-- Info -->
                     <div style="flex:1;min-width:0;cursor:pointer" @click="openDetail(a.mentorado_id)">
                       <div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="a.titulo"></div>
@@ -1168,8 +1168,8 @@
                     </div>
                     <!-- Progress bar -->
                     <div style="height:6px;background:var(--neutral-100);border-radius:3px;overflow:hidden;display:flex">
-                      <div style="height:100%;border-radius:3px 0 0 3px;transition:width .3s" :style="'width:' + (m.total ? Math.round(m.concluida/m.total*100) : 0) + '%;background:#10b981'"></div>
-                      <div style="height:100%;transition:width .3s" :style="'width:' + (m.total ? Math.round(m.em_andamento/m.total*100) : 0) + '%;background:#3b82f6'"></div>
+                      <div style="height:100%;border-radius:3px 0 0 3px;transition:width .3s" :style="'width:' + (m.total ? Math.round(m.concluida/m.total*100) : 0) + '%;background:var(--success)'"></div>
+                      <div style="height:100%;transition:width .3s" :style="'width:' + (m.total ? Math.round(m.em_andamento/m.total*100) : 0) + '%;background:var(--info)'"></div>
                       <div style="height:100%;transition:width .3s" :style="'width:' + (m.total ? Math.round(m.pendente/m.total*100) : 0) + '%;background:var(--neutral-200)'"></div>
                     </div>
                     <div style="display:flex;gap:10px;margin-top:4px;font-size:10px;color:var(--text-secondary)">
@@ -1197,16 +1197,16 @@
                         <div style="font-size:12px;font-weight:600" x-text="a.agent_name"></div>
                         <div style="font-size:9px;color:var(--text-secondary)" x-text="a.execution_endpoint || 'sem endpoint'"></div>
                       </div>
-                      <span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px" :style="a.tasks_em_andamento >= (a.max_concurrent_tasks || 99) ? 'background:#fef2f2;color:#ef4444' : 'background:#f0fdf4;color:#22c55e'" x-text="a.tasks_em_andamento + '/' + (a.max_concurrent_tasks || '∞')"></span>
+                      <span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px" :style="a.tasks_em_andamento >= (a.max_concurrent_tasks || 99) ? 'background:var(--danger-light);color:var(--danger)' : 'background:#f0fdf4;color:#22c55e'" x-text="a.tasks_em_andamento + '/' + (a.max_concurrent_tasks || '∞')"></span>
                     </div>
                     <!-- Capacity bar -->
                     <div style="height:6px;background:var(--neutral-100);border-radius:3px;overflow:hidden;margin-bottom:4px">
-                      <div style="height:100%;border-radius:3px;transition:width .3s" :style="'width:' + Math.min(100, a.max_concurrent_tasks ? (a.tasks_em_andamento/a.max_concurrent_tasks*100) : 0) + '%;background:' + (a.tasks_em_andamento >= (a.max_concurrent_tasks||99) ? '#ef4444' : '#8b5cf6')"></div>
+                      <div style="height:100%;border-radius:3px;transition:width .3s" :style="'width:' + Math.min(100, a.max_concurrent_tasks ? (a.tasks_em_andamento/a.max_concurrent_tasks*100) : 0) + '%;background:' + (a.tasks_em_andamento >= (a.max_concurrent_tasks||99) ? 'var(--danger)' : '#8b5cf6')"></div>
                     </div>
                     <div style="display:flex;gap:10px;font-size:10px;color:var(--text-secondary)">
                       <span x-text="(a.concluidas_7d || 0) + ' concl. 7d'"></span>
                       <span x-text="(a.avg_horas_conclusao || '—') + 'h média'"></span>
-                      <span x-show="a.falhas_total" style="color:#ef4444" x-text="a.falhas_total + ' falhas'"></span>
+                      <span x-show="a.falhas_total" style="color:var(--danger)" x-text="a.falhas_total + ' falhas'"></span>
                     </div>
                   </div>
                 </template>
@@ -1223,8 +1223,8 @@
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
                   <!-- Atrasadas (resolver primeiro) -->
                   <div>
-                    <div style="font-size:11px;font-weight:600;color:#ef4444;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:4px">
-                      <span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block"></span>
+                    <div style="font-size:11px;font-weight:600;color:var(--danger);margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:4px">
+                      <span style="width:8px;height:8px;border-radius:50%;background:var(--danger);display:inline-block"></span>
                       Resolver atrasadas (<span x-text="ccPlanejamentoSemana().atrasadas.length"></span>)
                     </div>
                     <template x-for="t in ccPlanejamentoSemana().atrasadas" :key="t.id">
@@ -1237,8 +1237,8 @@
                   </div>
                   <!-- Com prazo esta semana -->
                   <div>
-                    <div style="font-size:11px;font-weight:600;color:#0ea5e9;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:4px">
-                      <span style="width:8px;height:8px;border-radius:50%;background:#0ea5e9;display:inline-block"></span>
+                    <div style="font-size:11px;font-weight:600;color:var(--info);margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:4px">
+                      <span style="width:8px;height:8px;border-radius:50%;background:var(--info);display:inline-block"></span>
                       Prazo esta semana (<span x-text="ccPlanejamentoSemana().comPrazo.length"></span>)
                     </div>
                     <template x-for="t in ccPlanejamentoSemana().comPrazo" :key="t.id">
@@ -1251,8 +1251,8 @@
                   </div>
                   <!-- Follow-ups + alertas -->
                   <div>
-                    <div style="font-size:11px;font-weight:600;color:#f59e0b;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:4px">
-                      <span style="width:8px;height:8px;border-radius:50%;background:#f59e0b;display:inline-block"></span>
+                    <div style="font-size:11px;font-weight:600;color:var(--warning);margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:4px">
+                      <span style="width:8px;height:8px;border-radius:50%;background:var(--warning);display:inline-block"></span>
                       Follow-ups + Alertas
                     </div>
                     <template x-for="t in ccPlanejamentoSemana().followups" :key="t.id">
@@ -1270,7 +1270,7 @@
                     <template x-for="d in ccPlanejamentoSemana().dossiesCriticos" :key="d.id || d.producao_id">
                       <div style="font-size:12px;padding:4px 0;border-bottom:1px solid var(--neutral-100);cursor:pointer" @click="openDsDetail(d.producao_id)">
                         <div style="font-weight:500">📑 <span x-text="'Dossiê ' + (d.mentorado_nome || '')"></span></div>
-                        <div style="font-size:10px;color:#ef4444" x-text="'Prazo: ' + formatDate(d.deadline || d.prazo_entrega)"></div>
+                        <div style="font-size:10px;color:var(--danger)" x-text="'Prazo: ' + formatDate(d.deadline || d.prazo_entrega)"></div>
                       </div>
                     </template>
                     <div x-show="!ccPlanejamentoSemana().followups.length && !ccPlanejamentoSemana().semCall.length && !ccPlanejamentoSemana().dossiesCriticos.length" style="font-size:11px;color:var(--neutral-400);padding:8px 0">Nada pendente</div>
@@ -1306,7 +1306,7 @@
                           <div style="display:flex">
                             <template x-for="(m, idx) in p.team" :key="m">
                               <div style="width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#fff;border:2px solid var(--surface)"
-                                   :style="'background:' + ['#7c3aed','#0ea5e9','#10b981','#f59e0b','#ec4899','#6366f1'][idx%6] + ';margin-left:' + (idx?'-6px':'0')"
+                                   :style="'background:' + ['#7c3aed','var(--info)','var(--success)','var(--warning)','#ec4899','#6366f1'][idx%6] + ';margin-left:' + (idx?'-6px':'0')"
                                    :title="m" x-text="m.charAt(0)"></div>
                             </template>
                           </div>
@@ -1335,7 +1335,7 @@
               </div>
               <div class="bento-card__body" style="padding-bottom:.75rem">
                 <div class="cc-kanban">
-                  <template x-for="[status, label, color, dotColor] in [['backlog','Backlog','var(--text-secondary)','#94a3b8'],['inProgress','Andamento','#f59e0b','#f59e0b'],['review','Revisão','#3b82f6','#3b82f6'],['done','Concluído','#10b981','#10b981']]" :key="status">
+                  <template x-for="[status, label, color, dotColor] in [['backlog','Backlog','var(--text-secondary)','var(--neutral-400)'],['inProgress','Andamento','var(--warning)','var(--warning)'],['review','Revisão','var(--info)','var(--info)'],['done','Concluído','var(--success)','var(--success)']]" :key="status">
                     <div class="cc-kanban-col" @click="navigateWithFilter('tasks', status)">
                       <div class="cc-kanban-col__header">
                         <div class="cc-kanban-col__dot" :style="'background:' + dotColor"></div>
@@ -1357,7 +1357,7 @@
             <!-- 5b. BLOCKERS / EM RISCO (half 3×1) -->
             <div class="bento-card bento-card--half" style="height:auto;min-height:14rem">
               <div class="bento-card__header">
-                <span class="bento-card__title" style="color:#ef4444">⚠ Pendências</span>
+                <span class="bento-card__title" style="color:var(--danger)">⚠ Pendências</span>
                 <span style="font-size:10px;color:var(--text-secondary)" x-text="ccBlockers().length ? ccBlockers().length + ' itens' : 'nenhum'"></span>
               </div>
               <div class="bento-card__body" style="overflow-y:auto;padding-bottom:.75rem">
@@ -1459,19 +1459,19 @@
                     <div style="font-size:11px;color:var(--neutral-500)">Concluídas</div>
                   </div>
                   <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700;color:#0ea5e9" x-text="ccDownloadSemana().tarefasCriadas"></div>
+                    <div style="font-size:20px;font-weight:700;color:var(--info)" x-text="ccDownloadSemana().tarefasCriadas"></div>
                     <div style="font-size:11px;color:var(--neutral-500)">Criadas</div>
                   </div>
                   <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700" :style="ccDownloadSemana().tarefasAtrasadas ? 'color:#ef4444' : 'color:var(--neutral-400)'" x-text="ccDownloadSemana().tarefasAtrasadas"></div>
+                    <div style="font-size:20px;font-weight:700" :style="ccDownloadSemana().tarefasAtrasadas ? 'color:var(--danger)' : 'color:var(--neutral-400)'" x-text="ccDownloadSemana().tarefasAtrasadas"></div>
                     <div style="font-size:11px;color:var(--neutral-500)">Atrasadas</div>
                   </div>
                   <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700;color:#10b981" x-text="ccDownloadSemana().dossiesEntregues"></div>
+                    <div style="font-size:20px;font-weight:700;color:var(--success)" x-text="ccDownloadSemana().dossiesEntregues"></div>
                     <div style="font-size:11px;color:var(--neutral-500)">Dossiês entregues</div>
                   </div>
                   <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700" :style="ccDownloadSemana().dossiesGargalados ? 'color:#f59e0b' : 'color:var(--neutral-400)'" x-text="ccDownloadSemana().dossiesGargalados"></div>
+                    <div style="font-size:20px;font-weight:700" :style="ccDownloadSemana().dossiesGargalados ? 'color:var(--warning)' : 'color:var(--neutral-400)'" x-text="ccDownloadSemana().dossiesGargalados"></div>
                     <div style="font-size:11px;color:var(--neutral-500)">Gargalados</div>
                   </div>
                   <div class="op-stat" style="padding:8px 12px">
@@ -1485,27 +1485,27 @@
                     <div style="font-size:11px;font-weight:600;color:var(--neutral-500);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Top concluídas</div>
                     <template x-for="t in ccDownloadSemana().topConcluidas" :key="t.id">
                       <div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--neutral-100);display:flex;gap:4px;align-items:baseline">
-                        <span style="color:#10b981">✓</span>
+                        <span style="color:var(--success)">✓</span>
                         <span x-text="t.titulo" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
                       </div>
                     </template>
                     <div x-show="!ccDownloadSemana().topConcluidas.length" style="font-size:11px;color:var(--neutral-400)">Nenhuma</div>
                   </div>
                   <div>
-                    <div style="font-size:11px;font-weight:600;color:#ef4444;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Atrasadas</div>
+                    <div style="font-size:11px;font-weight:600;color:var(--danger);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Atrasadas</div>
                     <template x-for="t in ccDownloadSemana().topAtrasadas" :key="t.id">
                       <div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--neutral-100);display:flex;gap:4px;align-items:baseline">
-                        <span style="color:#ef4444">!</span>
+                        <span style="color:var(--danger)">!</span>
                         <span x-text="t.titulo" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
                       </div>
                     </template>
                     <div x-show="!ccDownloadSemana().topAtrasadas.length" style="font-size:11px;color:var(--neutral-400)">Nenhuma</div>
                   </div>
                   <div>
-                    <div style="font-size:11px;font-weight:600;color:#f59e0b;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Alta prioridade pendente</div>
+                    <div style="font-size:11px;font-weight:600;color:var(--warning);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Alta prioridade pendente</div>
                     <template x-for="t in ccDownloadSemana().topPendentes" :key="t.id">
                       <div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--neutral-100);display:flex;gap:4px;align-items:baseline">
-                        <span style="color:#f59e0b">●</span>
+                        <span style="color:var(--warning)">●</span>
                         <span x-text="t.titulo" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
                       </div>
                     </template>
@@ -1526,12 +1526,12 @@
                     <a class="cc-tool-card" :href="r.url || '#'" target="_blank" rel="noopener">
                       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2px">
                         <div class="cc-tool-card__dot" :style="'background:' + r.color"></div>
-                        <span :style="'font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:' + (r.status==='live' ? '#10b981' : '#f59e0b')" x-text="r.status === 'live' ? 'ao vivo' : 'beta'"></span>
+                        <span :style="'font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:' + (r.status==='live' ? 'var(--success)' : 'var(--warning)')" x-text="r.status === 'live' ? 'ao vivo' : 'beta'"></span>
                       </div>
                       <div class="cc-tool-card__name" x-text="r.nome"></div>
                       <div class="cc-tool-card__desc" x-text="r.desc" style="font-size:11px;color:var(--text-secondary);margin-top:2px;line-height:1.3"></div>
                       <template x-if="r.falta">
-                        <div style="margin-top:6px;font-size:10px;color:#f59e0b;font-weight:600;display:flex;align-items:center;gap:3px">
+                        <div style="margin-top:6px;font-size:10px;color:var(--warning);font-weight:600;display:flex;align-items:center;gap:3px">
                           <span>⚠</span><span x-text="r.falta"></span>
                         </div>
                       </template>
