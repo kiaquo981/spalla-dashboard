@@ -655,6 +655,68 @@ def test_activity_log_insert_schema_regression(fixture_task):
     assert body['event_id'].startswith('apply:webhook:')
 
 
+def test_god_tasks_insert_schema_regression(fixture_task):
+    """E0.S10 regression guard: garante que INSERT em god_tasks usa SOMENTE
+    colunas que existem no schema real. Bug descoberto 2026-05-28: bootstrap
+    real escreveu 0 rows porque body usava 'name' (correto: 'titulo'),
+    'folder_id' (não existe), 'date_created'/'date_updated' (criadas auto
+    como created_at/updated_at). PostgREST retornava 400 silencioso, counter
+    incrementava, banco ficava vazio.
+
+    Schema canônico de god_tasks (sql/migrations/07 + PR #714):
+        Base: id, titulo, descricao, status, prioridade, responsavel, acompanhante,
+              mentorado_id, mentorado_nome, data_inicio, data_fim, space_id, list_id,
+              parent_task_id, tags, fonte, doc_link, created_at, updated_at, created_by,
+              operon_id, clickup_url, clickup_synced_at
+        PR #714: due_date_ts, start_date_ts, time_estimate_ms, time_spent_ms, archived,
+                 clickup_status_id, clickup_status_label, clickup_list_id,
+                 clickup_folder_id, clickup_parent_id, last_event_id, webhook_version
+
+    Colunas PROIBIDAS (regressão E0.S10):
+        name, folder_id, date_created, date_updated
+    """
+    import clickup_apply
+    clickup_apply._UNIQUE_CHECK_DONE = False
+
+    supa = MockSupaFn()
+    _populate_members(supa, fixture_task)
+    clickup = MockClickupFn()
+
+    clickup_apply.apply_task_snapshot(
+        fixture_task, source="webhook",
+        _supa_fn=supa, _clickup_fn=clickup,
+    )
+
+    # Capturar o INSERT em god_tasks
+    task_calls = [
+        c for c in supa.calls
+        if c.get('path', '').startswith('god_tasks?on_conflict=operon_id')
+        and c.get('method') == 'POST'
+    ]
+    assert len(task_calls) >= 1, f"esperado pelo menos 1 INSERT em god_tasks, got {len(task_calls)}"
+
+    body = task_calls[0].get('body') or {}
+
+    # Keys obrigatórias presentes
+    required_keys = {'operon_id', 'titulo', 'fonte'}
+    missing = required_keys - set(body.keys())
+    assert not missing, f"keys obrigatórias ausentes em god_tasks INSERT: {missing}"
+
+    # Keys PROIBIDAS (regressão E0.S10 — colunas que NÃO existem)
+    forbidden_keys = {'name', 'folder_id', 'date_created', 'date_updated'}
+    leaked = forbidden_keys & set(body.keys())
+    assert not leaked, (
+        f"E0.S10 REGRESSION — colunas inexistentes em god_tasks INSERT: {leaked}. "
+        f"Use 'titulo' (não 'name'), 'clickup_folder_id' (não 'folder_id'), "
+        f"e remova date_created/date_updated (created_at/updated_at são auto)."
+    )
+
+    # Validar tipos/valores específicos
+    assert body['operon_id'] == str(fixture_task['id'])
+    assert body['titulo'] == fixture_task.get('name')
+    assert body['fonte'] == 'webhook'
+
+
 # ----------------------------------------------------------------------------
 # AC9 — Custom fields: ramo com 'type' no payload (auto-hidratação local)
 # ----------------------------------------------------------------------------

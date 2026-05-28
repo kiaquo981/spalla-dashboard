@@ -538,6 +538,55 @@ def _run_phase(
 # Public: run_bootstrap
 # ---------------------------------------------------------------------------
 
+def _smoke_probe_write_read(supa_fn: Callable, job_id: str) -> None:
+    """E0.S10 — Probe write+read end-to-end ANTES de processar workspace.
+
+    Escreve 1 row em god_clickup_sync_state com scope='probe', lê de volta,
+    e DELETA. Se write/read não funcionar (RLS bloqueio silencioso, schema
+    mismatch, key inválida), raise antes de gastar horas processando ClickUp.
+
+    Por que god_clickup_sync_state: tabela já usada pelo próprio bootstrap pra
+    persistir progresso. Se essa não funciona, NADA funciona.
+
+    Raises RuntimeError se write retornar 0 rows OU read retornar lista vazia.
+    """
+    probe_scope_id = f"probe:{job_id}:{int(time.time())}"
+    probe_body = {
+        'scope': 'probe',
+        'scope_id': probe_scope_id,
+        'last_synced_at_ms': 0,
+        'metadata': {'kind': 'smoke_probe', 'created_for_job': job_id},
+    }
+    # Step 1: INSERT
+    resp = supa_fn('POST', 'god_clickup_sync_state', probe_body)
+    status = getattr(resp, 'status_code', None)
+    if status is not None and status not in (200, 201):
+        raise RuntimeError(
+            f"smoke probe INSERT failed: HTTP {status} — possible RLS block or "
+            f"auth issue (check SUPABASE_SERVICE_KEY in Railway env). resp={resp!r}"
+        )
+    if isinstance(resp, list) and not resp:
+        raise RuntimeError(
+            "smoke probe INSERT returned empty list — RLS silent block "
+            "(likely SUPABASE_SERVICE_KEY missing or policy not allowing role)"
+        )
+    # Step 2: SELECT pra confirmar leitura
+    check = supa_fn('GET',
+                    f"god_clickup_sync_state?scope=eq.probe&scope_id=eq.{probe_scope_id}")
+    if not check or (isinstance(check, list) and not check):
+        raise RuntimeError(
+            "smoke probe SELECT returned empty — write claimed success but row "
+            "not persisted (transaction rolled back? RLS read block?)"
+        )
+    # Step 3: CLEANUP (delete probe row)
+    try:
+        supa_fn('DELETE',
+                f"god_clickup_sync_state?scope=eq.probe&scope_id=eq.{probe_scope_id}")
+    except Exception as cleanup_err:  # noqa: BLE001
+        log.warning('smoke probe cleanup failed (non-fatal): %s', cleanup_err)
+    log.info('smoke probe OK: write+read functional')
+
+
 def run_bootstrap(
     team_id: str,
     dry_run: bool,
@@ -591,6 +640,35 @@ def run_bootstrap(
             'msg': msg,
             'ts': datetime.now(timezone.utc).isoformat(),
         })
+
+    # E0.S10 — SMOKE PROBE: validar write+read end-to-end ANTES de processar
+    # workspace inteiro. Sem isso, RLS silent block ou schema mismatch (BR-2,
+    # S10) passa batido por 14h+ até audit pós-bootstrap revelar 0 rows reais.
+    # Probe escreve 1 row em god_clickup_sync_state (mesma tabela do progress),
+    # lê de volta, e DELETA. Se write+read não funcionar, raise antes de gastar
+    # horas processando ClickUp.
+    if not dry_run:
+        try:
+            _smoke_probe_write_read(_supa_fn, job_id)
+        except RuntimeError as probe_err:
+            err_msg = f"{type(probe_err).__name__}: {probe_err}"
+            log.error('bootstrap SMOKE PROBE failed: %s', err_msg)
+            metadata_errors.append({
+                'phase': 'smoke_probe',
+                'error_msg': err_msg,
+                'ts': datetime.now(timezone.utc).isoformat(),
+                'partial_count': 0,
+            })
+            _upsert_sync_state(
+                job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                current_phase='smoke_probe', counters=counters,
+                outcome='error', last_error=err_msg,
+                warnings_list=metadata_warnings,
+                errors_list=metadata_errors,
+                _supa_fn=_supa_fn,
+            )
+            return {'job_id': job_id, 'outcome': 'error', 'counters': counters,
+                    'errors': metadata_errors, 'warnings': metadata_warnings}
 
     # Resolve ClickUp client. If even this fails we record a bootstrap-level
     # error and abort early (cannot do anything without a client).
