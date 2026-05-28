@@ -2441,3 +2441,47 @@
   padding: var(--sp-6, 1.5rem) !important;
   font-size: var(--text-xs, 0.75rem) !important;
 }
+
+/* ================================================================
+   FIX v22: contraste visual entre cards (não é gap, é cor)
+   Problema descoberto: gap 48px (sp-12) ESTÁ aplicado em todos cards.
+   Mas cards brancos com border cream-300 numa página de background
+   quase branco = visualmente SOMEM juntos. Sprint→Dossiês parecia OK
+   só porque Sprint tem gradient.
+   
+   User: "planejamento e download e projetos tão um lixo · só tá certo
+   a distancia do sprint 22 para o dossies".
+   ================================================================ */
+
+/* Background da page CC: cream mais escuro pra cards brancos flutuarem */
+.op-cc-page {
+  background: var(--cream-100, #f5f4f0) !important;
+  padding: var(--sp-6, 1.5rem) !important;
+  min-height: 100vh;
+}
+
+/* Cards: shadow mais agressiva + border ligeiramente mais escura */
+.op-cc-page .bento-card {
+  background: #ffffff !important;
+  border: 1px solid var(--cream-300, #e6e3da) !important;
+  box-shadow:
+    0 1px 2px rgba(53, 48, 29, 0.06),
+    0 4px 12px rgba(53, 48, 29, 0.05),
+    0 12px 32px rgba(53, 48, 29, 0.04) !important;
+  border-radius: var(--r-xl, 16px) !important;
+}
+
+/* Hover lifta o card mais notavelmente */
+.op-cc-page .bento-card:hover {
+  box-shadow:
+    0 2px 4px rgba(53, 48, 29, 0.08),
+    0 8px 24px rgba(53, 48, 29, 0.08),
+    0 20px 48px rgba(53, 48, 29, 0.06) !important;
+}
+
+/* Gap vertical ainda maior pra dashboard com muito card full-row */
+.op-cc-page .bento-grid {
+  row-gap: var(--sp-16, 4rem) !important;
+  column-gap: var(--sp-6, 1.5rem) !important;
+  gap: var(--sp-6, 1.5rem) var(--sp-16, 4rem) !important;
+}
