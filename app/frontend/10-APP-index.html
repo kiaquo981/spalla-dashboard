@@ -10,7 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='45' fill='%236366f1'/%3E%3Ctext x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='56' fill='white' font-family='system-ui,sans-serif' font-weight='700'%3EO%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="14-APP-operon-tokens.css?v=3">
   <link rel="stylesheet" href="15-APP-operon-atoms.css?v=3">
-  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=18">
+  <link rel="stylesheet" href="16-APP-operon-molecules.css?v=19">
   <link rel="stylesheet" href="17-APP-operon-utilities.css?v=2">
   <link rel="stylesheet" href="18-APP-operon-bridge.css?v=1">
   <link rel="stylesheet" href="13-APP-styles.css?v=224">
@@ -1529,135 +1529,6 @@
                   </template>
                   <!-- link to tasks -->
                   <button @click="navigate('tasks')" style="margin-top:4px;font-size:11px;color:var(--primary);background:none;border:none;cursor:pointer;text-align:left;padding:2px 0">Ver todas as tarefas →</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- CC V2: ALERTAS ONBOARDING ATRASADO -->
-            <div class="bento-card bento-card--half" x-show="ccAlertasEtapaAtrasada().length" style="height:auto;min-height:10rem">
-              <div class="bento-card__header">
-                <span class="bento-card__title">Onboarding Atrasado</span>
-                <span class="badge badge--danger badge--sm" x-text="ccAlertasEtapaAtrasada().length"></span>
-              </div>
-              <div class="bento-card__body" style="overflow-y:auto;max-height:200px">
-                <template x-for="a in ccAlertasEtapaAtrasada()" :key="a.mentorado_id">
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--neutral-100);cursor:pointer" @click="openDetail(a.mentorado_id)">
-                    <div>
-                      <div style="font-size:13px;font-weight:500" x-text="a.mentorado_nome"></div>
-                      <div style="font-size:11px;color:var(--neutral-400)" x-text="a.etapa + ' • ' + a.progresso + '% concluído'"></div>
-                    </div>
-                    <span class="badge badge--sm badge--danger" x-text="a.atrasadas + ' atrasada' + (a.atrasadas > 1 ? 's' : '')"></span>
-                  </div>
-                </template>
-              </div>
-            </div>
-
-            <!-- CC V2: DOSSIÊS GARGALADOS -->
-            <div class="bento-card bento-card--half" style="height:auto;min-height:12rem">
-              <div class="bento-card__header">
-                <span class="bento-card__title">Dossiês Gargalados</span>
-                <span class="badge badge--danger badge--sm" x-show="ccDossiesGargalados().length" x-text="ccDossiesGargalados().length"></span>
-              </div>
-              <div class="bento-card__body" style="overflow-y:auto;max-height:220px">
-                <template x-for="d in ccDossiesGargalados()" :key="d.id">
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--neutral-100);cursor:pointer" @click="openDsDetail(d.producao_id)">
-                    <div style="min-width:0">
-                      <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="d.mentorado_nome"></div>
-                      <div style="font-size:11px;color:var(--neutral-400)" x-text="d.estagio_label + ' • ' + (d.tipo || '')"></div>
-                    </div>
-                    <span class="badge badge--sm" :class="d.diasParado >= 7 ? 'badge--danger' : 'badge--warning'" x-text="d.diasParado + 'd parado'"></span>
-                  </div>
-                </template>
-                <div x-show="!ccDossiesGargalados().length" style="text-align:center;padding:16px;color:var(--neutral-400);font-size:12px">Nenhum dossiê gargalado</div>
-              </div>
-            </div>
-
-            <!-- CC V2: MENTORADOS SEM CALL -->
-            <div class="bento-card bento-card--half" style="height:auto;min-height:12rem">
-              <div class="bento-card__header">
-                <span class="bento-card__title">Sem Call há +14 dias</span>
-                <span class="badge badge--warning badge--sm" x-show="ccMentoradosSemCall().length" x-text="ccMentoradosSemCall().length"></span>
-              </div>
-              <div class="bento-card__body" style="overflow-y:auto;max-height:220px">
-                <template x-for="m in ccMentoradosSemCall()" :key="m.id">
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--neutral-100);cursor:pointer" @click="openDetail(m.id)">
-                    <div style="font-size:13px;font-weight:500" x-text="m.nome"></div>
-                    <div style="text-align:right">
-                      <span class="badge badge--sm" :class="m.diasSemCall >= 30 ? 'badge--danger' : 'badge--warning'" x-text="m.diasSemCall >= 999 ? 'Nunca' : m.diasSemCall + 'd'"></span>
-                      <div style="font-size:10px;color:var(--neutral-400)" x-text="'Última: ' + m.lastCall"></div>
-                    </div>
-                  </div>
-                </template>
-                <div x-show="!ccMentoradosSemCall().length" style="text-align:center;padding:16px;color:var(--neutral-400);font-size:12px">Todos com call recente</div>
-              </div>
-            </div>
-
-            <!-- CC V2: DOWNLOAD DA SEMANA -->
-            <div class="bento-card bento-card--full" style="height:auto;min-height:14rem">
-              <div class="bento-card__header">
-                <span class="bento-card__title">Download da Semana</span>
-                <span style="font-size:11px;color:var(--neutral-400)" x-text="ccDownloadSemana().periodo"></span>
-              </div>
-              <div class="bento-card__body">
-                <!-- KPIs Row -->
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:12px">
-                  <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700;color:var(--brand)" x-text="ccDownloadSemana().tarefasConcluidas"></div>
-                    <div style="font-size:11px;color:var(--neutral-500)">Concluídas</div>
-                  </div>
-                  <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700;color:#0ea5e9" x-text="ccDownloadSemana().tarefasCriadas"></div>
-                    <div style="font-size:11px;color:var(--neutral-500)">Criadas</div>
-                  </div>
-                  <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700" :style="ccDownloadSemana().tarefasAtrasadas ? 'color:#ef4444' : 'color:var(--neutral-400)'" x-text="ccDownloadSemana().tarefasAtrasadas"></div>
-                    <div style="font-size:11px;color:var(--neutral-500)">Atrasadas</div>
-                  </div>
-                  <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700;color:#10b981" x-text="ccDownloadSemana().dossiesEntregues"></div>
-                    <div style="font-size:11px;color:var(--neutral-500)">Dossiês entregues</div>
-                  </div>
-                  <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700" :style="ccDownloadSemana().dossiesGargalados ? 'color:#f59e0b' : 'color:var(--neutral-400)'" x-text="ccDownloadSemana().dossiesGargalados"></div>
-                    <div style="font-size:11px;color:var(--neutral-500)">Gargalados</div>
-                  </div>
-                  <div class="op-stat" style="padding:8px 12px">
-                    <div style="font-size:20px;font-weight:700;color:var(--neutral-600)" x-text="ccDownloadSemana().mentoradosAtivos"></div>
-                    <div style="font-size:11px;color:var(--neutral-500)">Mentorados ativos</div>
-                  </div>
-                </div>
-                <!-- Top Lists -->
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
-                  <div>
-                    <div style="font-size:11px;font-weight:600;color:var(--neutral-500);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Top concluídas</div>
-                    <template x-for="t in ccDownloadSemana().topConcluidas" :key="t.id">
-                      <div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--neutral-100);display:flex;gap:4px;align-items:baseline">
-                        <span style="color:#10b981">✓</span>
-                        <span x-text="t.titulo" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-                      </div>
-                    </template>
-                    <div x-show="!ccDownloadSemana().topConcluidas.length" style="font-size:11px;color:var(--neutral-400)">Nenhuma</div>
-                  </div>
-                  <div>
-                    <div style="font-size:11px;font-weight:600;color:#ef4444;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Atrasadas</div>
-                    <template x-for="t in ccDownloadSemana().topAtrasadas" :key="t.id">
-                      <div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--neutral-100);display:flex;gap:4px;align-items:baseline">
-                        <span style="color:#ef4444">!</span>
-                        <span x-text="t.titulo" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-                      </div>
-                    </template>
-                    <div x-show="!ccDownloadSemana().topAtrasadas.length" style="font-size:11px;color:var(--neutral-400)">Nenhuma</div>
-                  </div>
-                  <div>
-                    <div style="font-size:11px;font-weight:600;color:#f59e0b;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em">Alta prioridade pendente</div>
-                    <template x-for="t in ccDownloadSemana().topPendentes" :key="t.id">
-                      <div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--neutral-100);display:flex;gap:4px;align-items:baseline">
-                        <span style="color:#f59e0b">●</span>
-                        <span x-text="t.titulo" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-                      </div>
-                    </template>
-                    <div x-show="!ccDownloadSemana().topPendentes.length" style="font-size:11px;color:var(--neutral-400)">Nenhuma</div>
-                  </div>
                 </div>
               </div>
             </div>
