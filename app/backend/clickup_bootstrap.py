@@ -555,7 +555,17 @@ def _smoke_probe_write_read(supa_fn: Callable, job_id: str) -> None:
 
     Raises RuntimeError se write retornar 0 rows OU read retornar lista vazia.
     """
-    probe_scope_id = f"probe:{job_id}:{int(time.time())}"
+    # scope_id é VARCHAR(50) na migration. Formato 'probe:<job>:<ts>' com job_id
+    # UUID completo (36 chars) + prefixo + ts estoura 50 (53 chars total) → PostgREST
+    # devolve HTTP 400 ("value too long for type character varying(50)") e a mensagem
+    # genérica do smoke probe cobre o erro de schema como se fosse RLS. Truncar pros
+    # primeiros 8 chars do UUID dá unicidade suficiente combinado com epoch — colisão
+    # exige 2 probes do MESMO job no MESMO segundo (impossível na prática).
+    probe_scope_id = f"probe:{job_id[:8]}:{int(time.time())}"
+    assert len(probe_scope_id) <= 50, (
+        f"probe_scope_id too long: {len(probe_scope_id)} > 50 — "
+        f"would violate VARCHAR(50) constraint on god_clickup_sync_state.scope_id"
+    )
     probe_body = {
         'scope': 'bootstrap',
         'scope_id': probe_scope_id,

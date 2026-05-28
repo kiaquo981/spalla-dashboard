@@ -554,9 +554,18 @@ def test_smoke_probe_uses_scope_bootstrap_not_probe(_patch_apply_task_snapshot):
             f"smoke probe used scope={c['body']['scope']!r} — must be 'bootstrap' "
             f"to satisfy CHECK constraint of god_clickup_sync_state"
         )
-        # scope_id must carry the 'probe:' prefix + job_id for traceability.
-        assert c['body']['scope_id'].startswith('probe:j-probe-test:'), (
-            f"smoke probe scope_id={c['body']['scope_id']!r} missing 'probe:<job>:' prefix"
+        # scope_id must carry the 'probe:' prefix + job_id prefix for traceability.
+        # Code uses job_id[:8] to fit VARCHAR(50) — test job_id 'j-probe-test' yields
+        # 'probe:j-probe-:<ts>' (8 chars from 'j-probe-test'[:8] = 'j-probe-').
+        assert c['body']['scope_id'].startswith('probe:j-probe-'), (
+            f"smoke probe scope_id={c['body']['scope_id']!r} missing 'probe:<job_prefix>:' prefix"
+        )
+        # scope_id is VARCHAR(50) on god_clickup_sync_state. Code MUST keep it ≤ 50
+        # even when job_id is a full UUID (36 chars). The previous formulation
+        # f'probe:{job_id}:{ts}' produced 53 chars → HTTP 400 in prod (28/05).
+        assert len(c['body']['scope_id']) <= 50, (
+            f"smoke probe scope_id={c['body']['scope_id']!r} has "
+            f"{len(c['body']['scope_id'])} chars > 50 — violates VARCHAR(50)"
         )
 
     # Cleanup DELETE must use scope=bootstrap + same scope_id (not scope=probe).
@@ -571,4 +580,34 @@ def test_smoke_probe_uses_scope_bootstrap_not_probe(_patch_apply_task_snapshot):
         )
         assert 'scope=eq.probe' not in c['path'], (
             'smoke probe DELETE still references obsolete scope=probe'
+        )
+
+
+def test_smoke_probe_scope_id_fits_varchar50_with_full_uuid(_patch_apply_task_snapshot):
+    """Regression guard — scope_id MUST fit VARCHAR(50) even when job_id is a full
+    36-char UUID (the real-world case from POST /bootstrap-full).
+
+    Caso histórico: PR #737 corrigiu o scope='probe' mas manteve scope_id usando
+    job_id completo. Em prod com UUID real, scope_id virava 53 chars ('probe:'+36+':'+10)
+    e estourava VARCHAR(50) → HTTP 400 → smoke probe falhava sempre. Detectado
+    28/05 19:21 UTC quando jobs com UUID real continuaram erro mesmo após snapshot
+    Railway refrescado. Tests anteriores usavam job_id 'j-probe-test' (12 chars) e
+    nunca dispararam o overflow.
+    """
+    real_uuid = '56112637-5128-4335-ba99-26c08f7e5388'  # 36 chars, formato POST real
+    supa = MockSupaFn()
+    clickup = MockClickUp()
+    run_bootstrap(team_id='t', dry_run=False, scope='full',
+                  job_id=real_uuid, _supa_fn=supa, _clickup=clickup)
+
+    probe_writes = [c for c in supa.calls
+                    if c['method'] == 'POST'
+                    and c['path'].startswith('god_clickup_sync_state')
+                    and c.get('body', {}).get('scope_id', '').startswith('probe:')]
+    assert len(probe_writes) >= 1, 'smoke probe never wrote with real UUID'
+    for c in probe_writes:
+        scope_id = c['body']['scope_id']
+        assert len(scope_id) <= 50, (
+            f"REGRESSION: scope_id={scope_id!r} has {len(scope_id)} chars > 50 — "
+            f"would fail in prod with HTTP 400 (value too long for VARCHAR(50))"
         )
