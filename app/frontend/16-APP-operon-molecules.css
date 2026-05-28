@@ -1739,7 +1739,9 @@
 /* ===== Bento-grid layout: hero domina full width ===== */
 .op-cc-page .bento-grid {
   grid-template-columns: repeat(6, 1fr);
-  gap: var(--sp-4, 1rem);
+  gap: var(--sp-6, 1.5rem);
+  row-gap: var(--sp-6, 1.5rem);
+  grid-auto-rows: minmax(auto, max-content);
 }
 .op-cc-page .bento-card--hero {
   grid-column: span 6 !important;
@@ -2278,10 +2280,6 @@
    ================================================================ */
 
 /* Gap maior entre bento-cards (era apertado/colado) */
-.op-cc-page .bento-grid {
-  gap: var(--sp-6, 1.5rem) !important;
-  row-gap: var(--sp-6, 1.5rem) !important;
-}
 
 /* Sprint hero name: suavizar peso e tamanho */
 .op-cc-page .op-cc-sprint-hero__name {
@@ -2325,11 +2323,6 @@
    ================================================================ */
 
 /* Gap generoso: 32px (era 24px) — respiração visual clara */
-.op-cc-page .bento-grid {
-  gap: var(--sp-8, 2rem) !important;
-  row-gap: var(--sp-8, 2rem) !important;
-  grid-auto-rows: minmax(auto, max-content) !important;
-}
 
 /* Garantir que cada bento-card tem altura natural baseada em conteúdo */
 .op-cc-page .bento-card {
@@ -2410,11 +2403,6 @@
    ================================================================ */
 
 /* Gap externo BEM maior — 48px vertical entre cards */
-.op-cc-page .bento-grid {
-  gap: var(--sp-10, 2.5rem) !important;
-  row-gap: var(--sp-12, 3rem) !important;
-  column-gap: var(--sp-6, 1.5rem) !important;
-}
 
 /* Padding INTERNO generoso em todos os bento-cards (especialmente bottom) */
 .op-cc-page .bento-card {
@@ -2480,8 +2468,3 @@
 }
 
 /* Gap vertical ainda maior pra dashboard com muito card full-row */
-.op-cc-page .bento-grid {
-  row-gap: var(--sp-16, 4rem) !important;
-  column-gap: var(--sp-6, 1.5rem) !important;
-  gap: var(--sp-6, 1.5rem) var(--sp-16, 4rem) !important;
-}
