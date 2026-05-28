@@ -72,7 +72,10 @@ class MockSupaFn:
             return []
         # E0.S10 smoke probe simula write+read OK:
         # POST god_clickup_sync_state retorna lista com row (não vazia)
-        # GET god_clickup_sync_state?scope=eq.probe retorna lista com row
+        # GET god_clickup_sync_state?scope=eq.bootstrap&scope_id=eq.probe:* → SELECT do probe.
+        # (Fix 28/05: scope='bootstrap' com scope_id prefixado 'probe:' pra
+        # respeitar CHECK constraint da migration que só permite scope IN
+        # ('global','list','folder','space','bootstrap').)
         if path.startswith('god_clickup_sync_state'):
             if method == 'POST' and isinstance(body, dict):
                 self.last_sync_state = body
@@ -82,9 +85,9 @@ class MockSupaFn:
                         'scope': body.get('scope', 'bootstrap'),
                         'scope_id': body.get('scope_id', 'mock'),
                         **body}]
-            if method == 'GET' and 'scope=eq.probe' in path:
+            if method == 'GET' and 'scope_id=eq.probe:' in path:
                 # Smoke probe SELECT: retorna row pra simular write OK
-                return [{'scope': 'probe', 'scope_id': 'mock-probe-id'}]
+                return [{'scope': 'bootstrap', 'scope_id': 'probe:mock'}]
             if method == 'DELETE':
                 return []
             return []
@@ -506,12 +509,14 @@ def test_run_bootstrap_sync_state_created_with_scope_bootstrap(_patch_apply_task
     clickup = MockClickUp()
     run_bootstrap(team_id='t', dry_run=False, scope='full',
                   job_id='j-progress', _supa_fn=supa, _clickup=clickup)
-    # Filtrar SÓ os writes de bootstrap (smoke probe E0.S10 também escreve em
-    # god_clickup_sync_state com scope='probe' — não conta pra este teste)
+    # Filtrar SÓ os writes do bootstrap real (smoke probe E0.S10 também escreve
+    # em god_clickup_sync_state com scope='bootstrap' mas scope_id prefixado
+    # 'probe:' — exclui via scope_id puro = job_id sem prefixo).
     sync_writes = [c for c in supa.calls
                    if c['method'] == 'POST'
                    and c['path'].startswith('god_clickup_sync_state')
-                   and c.get('body', {}).get('scope') == 'bootstrap']
+                   and c.get('body', {}).get('scope') == 'bootstrap'
+                   and not c.get('body', {}).get('scope_id', '').startswith('probe:')]
     assert len(sync_writes) >= 2
     # All carry scope='bootstrap' and the right scope_id
     for c in sync_writes:
@@ -520,3 +525,50 @@ def test_run_bootstrap_sync_state_created_with_scope_bootstrap(_patch_apply_task
     # current_phase advances — at minimum touches 'finished' at the end
     phases_seen = [c['body']['metadata']['current_phase'] for c in sync_writes]
     assert 'finished' in phases_seen
+
+
+def test_smoke_probe_uses_scope_bootstrap_not_probe(_patch_apply_task_snapshot):
+    """Regression guard — smoke probe MUST use scope='bootstrap' (CHECK constraint
+    only allows IN ('global','list','folder','space','bootstrap'); scope='probe'
+    would always fail with HTTP 400 in prod). scope_id MUST be prefixed 'probe:'
+    so the probe row is distinguishable from real bootstrap state for filtering
+    and GC.
+
+    Caso histórico: 2026-05-28 — todo bootstrap pós-deploy E0.S10 falhou em 1s
+    com 'smoke probe INSERT failed: HTTP 400' até este fix. Mensagem mentia
+    sobre RLS/auth; era CHECK constraint violation.
+    """
+    supa = MockSupaFn()
+    clickup = MockClickUp()
+    run_bootstrap(team_id='t', dry_run=False, scope='full',
+                  job_id='j-probe-test', _supa_fn=supa, _clickup=clickup)
+
+    probe_writes = [c for c in supa.calls
+                    if c['method'] == 'POST'
+                    and c['path'].startswith('god_clickup_sync_state')
+                    and c.get('body', {}).get('scope_id', '').startswith('probe:')]
+    assert len(probe_writes) >= 1, 'smoke probe never wrote'
+    for c in probe_writes:
+        # Must be 'bootstrap' (in CHECK), NEVER 'probe' (not in CHECK).
+        assert c['body']['scope'] == 'bootstrap', (
+            f"smoke probe used scope={c['body']['scope']!r} — must be 'bootstrap' "
+            f"to satisfy CHECK constraint of god_clickup_sync_state"
+        )
+        # scope_id must carry the 'probe:' prefix + job_id for traceability.
+        assert c['body']['scope_id'].startswith('probe:j-probe-test:'), (
+            f"smoke probe scope_id={c['body']['scope_id']!r} missing 'probe:<job>:' prefix"
+        )
+
+    # Cleanup DELETE must use scope=bootstrap + same scope_id (not scope=probe).
+    probe_deletes = [c for c in supa.calls
+                     if c['method'] == 'DELETE'
+                     and c['path'].startswith('god_clickup_sync_state')
+                     and 'scope_id=eq.probe:' in c['path']]
+    assert len(probe_deletes) >= 1, 'smoke probe never cleaned up'
+    for c in probe_deletes:
+        assert 'scope=eq.bootstrap' in c['path'], (
+            f"smoke probe DELETE path={c['path']!r} — must filter scope=eq.bootstrap"
+        )
+        assert 'scope=eq.probe' not in c['path'], (
+            'smoke probe DELETE still references obsolete scope=probe'
+        )
