@@ -2401,3 +2401,43 @@
 .op-cc-page .bento-card__body > div[x-show][style*="display: none"]:only-child {
   display: none !important;
 }
+
+/* ================================================================
+   FIX v21: RESPIRO REAL entre cards (vertical + horizontal)
+   Problema: gap 2rem + padding interno zero = cards parecem colados.
+   User: "tem que ter respiro do card da carga da equipe da borda dele
+   pra começar o card de planejamento da semana"
+   ================================================================ */
+
+/* Gap externo BEM maior — 48px vertical entre cards */
+.op-cc-page .bento-grid {
+  gap: var(--sp-10, 2.5rem) !important;
+  row-gap: var(--sp-12, 3rem) !important;
+  column-gap: var(--sp-6, 1.5rem) !important;
+}
+
+/* Padding INTERNO generoso em todos os bento-cards (especialmente bottom) */
+.op-cc-page .bento-card {
+  padding-bottom: var(--sp-6, 1.5rem) !important;
+  /* Border mais visível pra dar separação clara */
+  border: 1px solid var(--cream-300, #e6e3da) !important;
+  box-shadow: 0 1px 3px rgba(53, 48, 29, 0.04), 0 4px 12px rgba(53, 48, 29, 0.03) !important;
+}
+
+/* Quando .bento-card__body existe, garantir padding-bottom interno também */
+.op-cc-page .bento-card__body {
+  padding-bottom: var(--sp-5, 1.25rem) !important;
+}
+
+/* Cards SEM .bento-card__body (Pendências WA, Workload) — padding direto no card */
+.op-cc-page .bento-card > .op-cc-wa-list,
+.op-cc-page .bento-card > .op-cc-workload-list,
+.op-cc-page .bento-card > [x-show*="!cc"] {
+  padding-bottom: var(--sp-4, 1rem) !important;
+}
+
+/* Empty states discretos — menos altura, menos visibilidade */
+.op-cc-page .bento-card > div[x-show*="!cc"][x-show*="length"] {
+  padding: var(--sp-6, 1.5rem) !important;
+  font-size: var(--text-xs, 0.75rem) !important;
+}
