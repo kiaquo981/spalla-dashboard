@@ -265,6 +265,7 @@ function operon() {
       taskSprintFilter: 'all', // sprint_id filter
       ccWeekOffset: 0,       // Command Center week nav: 0=current, -1=prev, +1=next
       ccBoardFilter: 'priority', // 'all' | 'priority' (hide escala/validacao) | 'onboarding' | 'concepcao' | 'validacao' | 'escala'
+      ccBoardConsultor: 'all',   // 'all' | <nome do consultor> — filtra carteira por consultor_responsavel
       ccBoardExpanded: {},   // mentorado id → boolean
       ccDailyExpanded: false,
       ccActivityExpanded: false,
@@ -4116,9 +4117,39 @@ function operon() {
     ccBoardFiltered() {
       const board = this.ccConsultantBoard();
       const f = this.ui.ccBoardFilter || 'priority';
-      if (f === 'all') return board;
-      if (f === 'priority') return board.filter(m => ['onboarding', 'concepcao'].includes(m.fase));
-      return board.filter(m => m.fase === f);
+      const c = this.ui.ccBoardConsultor || 'all';
+
+      // Filtro por fase
+      let result = board;
+      if (f === 'priority') result = board.filter(m => ['onboarding', 'concepcao'].includes(m.fase));
+      else if (f !== 'all') result = board.filter(m => m.fase === f);
+
+      // Filtro por consultor (encadeado)
+      if (c !== 'all') {
+        result = result.filter(m => (m.consultor || '').toLowerCase() === c.toLowerCase());
+      }
+
+      return result;
+    },
+
+    ccBoardConsultores() {
+      // Retorna [{nome, count}] de consultores únicos na carteira ativa filtrada SÓ por fase
+      // (não aplica filtro consultor, pra mostrar contagem por consultor independente do filtro atual)
+      const f = this.ui.ccBoardFilter || 'priority';
+      const board = this.ccConsultantBoard();
+      let scoped = board;
+      if (f === 'priority') scoped = board.filter(m => ['onboarding', 'concepcao'].includes(m.fase));
+      else if (f !== 'all') scoped = board.filter(m => m.fase === f);
+
+      const counts = {};
+      for (const m of scoped) {
+        const nome = (m.consultor || '').trim();
+        if (!nome) continue;
+        counts[nome] = (counts[nome] || 0) + 1;
+      }
+      return Object.entries(counts)
+        .map(([nome, count]) => ({ nome, count }))
+        .sort((a, b) => b.count - a.count);
     },
 
     ccBoardGrouped() {

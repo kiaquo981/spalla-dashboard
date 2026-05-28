@@ -1535,3 +1535,11 @@
   border: 1.5px solid #fff;
 }
 .op-cc-sprint-init__owners .op-cc-ds-assignee + .op-cc-ds-assignee { margin-left: -5px; }
+
+
+/* Segunda row de filtros (consultor) — fase 4c */
+.op-cc-board-filters--consultor {
+  padding-top: var(--sp-3, 0.75rem);
+  border-top: 1px solid var(--cream-200, #eceae3);
+  border-bottom: 1px solid var(--cream-200, #eceae3);
+}
