@@ -21,14 +21,18 @@ from clickup_client import get_client
 
 _BASE = 'https://api.clickup.com/api/v2'
 
-# All ClickUp webhook event types we register for. SPEC §3.3 + §6.1.
+# Webhook events we register for. MUST match ClickUp's VALID event names exactly
+# — an invalid name makes ClickUp reject the whole create call with HTTP 400.
+# `taskStartDateUpdated` and `taskCustomFieldUpdated` are NOT valid ClickUp webhook
+# events (verified against developer.clickup.com/docs/webhooks) — start-date and
+# custom-field changes still arrive via taskUpdated and/or are caught by reconcile.
 ALL_EVENTS = [
     'taskCreated', 'taskUpdated', 'taskDeleted',
     'taskPriorityUpdated', 'taskStatusUpdated',
-    'taskAssigneeUpdated', 'taskDueDateUpdated', 'taskStartDateUpdated',
+    'taskAssigneeUpdated', 'taskDueDateUpdated',
     'taskTimeEstimateUpdated', 'taskTimeTrackedUpdated',
     'taskMoved', 'taskCommentPosted', 'taskCommentUpdated',
-    'taskTagUpdated', 'taskCustomFieldUpdated',
+    'taskTagUpdated',
     'listCreated', 'listUpdated', 'listDeleted',
     'folderCreated', 'folderUpdated', 'folderDeleted',
     'spaceCreated', 'spaceUpdated', 'spaceDeleted',
