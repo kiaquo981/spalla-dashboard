@@ -1392,40 +1392,55 @@ function operon() {
 
     async changeFinStatus(menteeId, newStatus, observacao) {
       try {
-        const res = await fetch(`${CONFIG.API_BASE}/api/financeiro/status`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.auth.accessToken}` },
-          body: JSON.stringify({ mentorado_id: menteeId, status: newStatus, observacao }),
+        if (!sb) throw new Error('Supabase nao inicializado');
+        // Achar status atual pra log
+        const mentee = (this.data.mentees || []).find(m => m.id === menteeId);
+        const oldStatus = mentee?.status_financeiro || null;
+        // Atualizar via RPC (bypass RLS via SECURITY DEFINER)
+        const { data: res, error: rpcErr } = await sb.rpc('fn_update_mentorado_financeiro', {
+          p_mentorado_id: menteeId,
+          p_field: 'status_financeiro',
+          p_value: String(newStatus),
         });
-        if (res.ok) {
-          this.toast('Status financeiro atualizado', 'success');
-          await this.loadFinanceiro();
-          await this.loadFinDetailLogs();
-        } else {
-          this.toast('Erro ao atualizar status financeiro', 'error');
-          await this.loadFinanceiro();
-        }
+        if (rpcErr || res?.error) throw new Error(rpcErr?.message || res?.error || 'RPC failed');
+        // Log no historico
+        const changedBy = this.auth.currentUser?.full_name || this.auth.currentUser?.email || 'unknown';
+        const userId = this.auth.currentUser?.id || null;
+        await sb.from('god_financial_logs').insert({
+          mentorado_id: menteeId,
+          old_status: oldStatus,
+          new_status: newStatus,
+          action_type: 'status_change',
+          observacao: observacao || null,
+          changed_by: changedBy,
+          changed_by_user_id: userId,
+        });
+        this.toast('Status financeiro atualizado', 'success');
+        await this.loadFinanceiro();
+        await this.loadFinDetailLogs();
       } catch (e) {
         console.error('[Spalla] changeFinStatus error:', e);
-        this.toast('Erro ao atualizar status financeiro', 'error');
+        this.toast('Erro ao atualizar status financeiro: ' + (e.message || ''), 'error');
       }
     },
 
     async addFinNote() {
       if (!this.finNoteModal.menteeId || !this.finNoteModal.text.trim()) return;
       try {
-        const res = await fetch(`${CONFIG.API_BASE}/api/financeiro/nota`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.auth.accessToken}` },
-          body: JSON.stringify({ mentorado_id: this.finNoteModal.menteeId, observacao: this.finNoteModal.text.trim() }),
+        if (!sb) throw new Error('Supabase nao inicializado');
+        const changedBy = this.auth.currentUser?.full_name || this.auth.currentUser?.email || 'unknown';
+        const userId = this.auth.currentUser?.id || null;
+        const { error } = await sb.from('god_financial_logs').insert({
+          mentorado_id: this.finNoteModal.menteeId,
+          action_type: 'note',
+          observacao: this.finNoteModal.text.trim(),
+          changed_by: changedBy,
+          changed_by_user_id: userId,
         });
-        if (res.ok) {
-          this.finNoteModal = { open: false, menteeId: null, menteeNome: '', text: '' };
-          this.toast('Observacao adicionada', 'success');
-          await this.loadFinDetailLogs();
-        } else {
-          this.toast('Erro ao salvar observacao', 'error');
-        }
+        if (error) throw error;
+        this.finNoteModal = { open: false, menteeId: null, menteeNome: '', text: '' };
+        this.toast('Observacao adicionada', 'success');
+        await this.loadFinDetailLogs();
       } catch (e) {
         console.error('[Spalla] addFinNote error:', e);
       }
