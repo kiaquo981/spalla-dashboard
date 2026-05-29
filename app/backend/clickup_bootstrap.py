@@ -32,7 +32,10 @@ PHASES = (
     'spaces',
     'statuses',
     'structure',          # folders + lists (folderless + in-folder)
-    'tasks',
+    'views',              # Tier 2 — views per space/folder/list
+    'tasks',              # inclui attachments + checklists inline (Tier 2)
+    'comments',           # Tier 2 — per task
+    'time_entries',       # Tier 2 — per task
 )
 
 _VALID_SCOPES = frozenset({'full', 'structure_only'})
@@ -729,7 +732,80 @@ def run_bootstrap(
                 'errors': metadata_errors, 'warnings': metadata_warnings}
 
     # =================================================================
-    # PHASE 6 — tasks (paginated, batch=100, via apply_task_snapshot)
+    # PHASE 6 (Tier 2) — views (per space/folder/list)
+    # =================================================================
+    def _phase_views():
+        try:
+            from clickup_apply import apply_views  # type: ignore
+        except Exception as ie:  # noqa: BLE001
+            raise RuntimeError(f"clickup_apply.apply_views unavailable: {ie}")
+
+        # Coletar parents (space/folder/list) em ordem determinística
+        parents: list = []  # list of (parent_type, parent_id)
+        for s in sorted(spaces, key=lambda x: str(x.get('id', ''))):
+            parents.append(('space', str(s['id'])))
+        for f, sid in sorted(all_folders, key=lambda tup: str(tup[0].get('id', ''))):
+            parents.append(('folder', str(f['id'])))
+        for lst, _sid, _fid in sorted(all_lists, key=lambda tup: str(tup[0].get('id', ''))):
+            parents.append(('list', str(lst['id'])))
+
+        v_count = int(counters.get('views', 0) or 0)
+        done = int(counters.get('views_parents_processed', 0) or 0)
+        total = len(parents)
+        # Baseline ANTES do loop (mesmo padrão E0.S11)
+        counters['views'] = v_count
+        counters['views_parents_processed'] = done
+        counters['views_parents_total'] = total
+        skip_n = done if (resume and done > 0) else 0
+        if skip_n >= total and total > 0:
+            log.info('resume: views_parents_processed=%s already covers total=%s — '
+                     'views phase no-op', skip_n, total)
+            return v_count
+        if skip_n > 0:
+            log.info('resume: skipping first %s/%s view parents', skip_n, total)
+
+        for parent_type, parent_id in parents[skip_n:]:
+            try:
+                views = clickup.list_views(parent_type, parent_id) or []
+            except Exception as ve:  # noqa: BLE001
+                log.warning('list_views(%s=%s) failed: %s',
+                            parent_type, parent_id, ve)
+                views = []
+            try:
+                added = apply_views(
+                    views, parent_type=parent_type, parent_id=parent_id,
+                    dry_run=dry_run, _supa_fn=_supa_fn,
+                )
+                v_count += added
+            except Exception as ae:  # noqa: BLE001
+                log.warning('apply_views(%s=%s) failed: %s',
+                            parent_type, parent_id, ae)
+            done += 1
+            counters['views'] = v_count
+            counters['views_parents_processed'] = done
+            # Checkpoint a cada 20 parents pra não inflar IO de sync_state
+            if done % 20 == 0 or done == total:
+                try:
+                    _upsert_sync_state(
+                        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                        current_phase='views', counters=counters,
+                        outcome='running',
+                        warnings_list=metadata_warnings,
+                        errors_list=metadata_errors,
+                        _supa_fn=_supa_fn,
+                    )
+                except Exception as ckpt_err:  # noqa: BLE001
+                    log.warning('views checkpoint failed at %s/%s: %s',
+                                done, total, ckpt_err)
+        return v_count
+
+    _run_phase('views', _phase_views, job_id=job_id, team_id=team_id,
+               dry_run=dry_run, scope=scope, counters=counters,
+               metadata_errors=metadata_errors,
+               metadata_warnings=metadata_warnings, _supa_fn=_supa_fn)
+
+    # =================================================================
+    # PHASE 7 — tasks (paginated, batch=100, via apply_task_snapshot)
     # =================================================================
     def _phase_tasks():
         try:
@@ -814,15 +890,168 @@ def run_bootstrap(
                metadata_warnings=metadata_warnings, _supa_fn=_supa_fn)
 
     # =================================================================
+    # PHASE 8 (Tier 2) — comments (per task, via GET /task/{id}/comment)
+    # =================================================================
+    def _fetch_mirrored_task_ids() -> list:
+        """SELECT clickup_task_id FROM god_clickup_tasks, ordenado pra determinismo."""
+        try:
+            resp = _supa_fn('GET', 'god_clickup_tasks?select=clickup_task_id')
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"failed to list mirrored task_ids: {e}")
+        rows = resp if isinstance(resp, list) else (
+            resp.json() if hasattr(resp, 'json') else []
+        )
+        ids = sorted({r.get('clickup_task_id') for r in rows
+                      if isinstance(r, dict) and r.get('clickup_task_id')})
+        return ids
+
+    def _phase_comments():
+        try:
+            from clickup_apply import apply_comments  # type: ignore
+        except Exception as ie:  # noqa: BLE001
+            raise RuntimeError(f"clickup_apply.apply_comments unavailable: {ie}")
+
+        task_ids = _fetch_mirrored_task_ids()
+        c_count = int(counters.get('comments', 0) or 0)
+        done = int(counters.get('tasks_with_comments_processed', 0) or 0)
+        total = len(task_ids)
+        counters['comments'] = c_count
+        counters['tasks_with_comments_processed'] = done
+        counters['tasks_with_comments_total'] = total
+        skip_n = done if (resume and done > 0) else 0
+        if skip_n >= total and total > 0:
+            log.info('resume: tasks_with_comments_processed=%s already covers '
+                     'total=%s — comments phase no-op', skip_n, total)
+            return c_count
+        if skip_n > 0:
+            log.info('resume: skipping first %s/%s tasks for comments',
+                     skip_n, total)
+
+        for tid in task_ids[skip_n:]:
+            try:
+                comments = clickup.list_comments(tid) or []
+            except Exception as ve:  # noqa: BLE001
+                log.warning('list_comments(task=%s) failed: %s', tid, ve)
+                comments = []
+            try:
+                res = apply_comments(
+                    tid, comments,
+                    source='bootstrap', dry_run=dry_run, _supa_fn=_supa_fn,
+                )
+                c_count += res['counters'].get('comments', 0)
+            except Exception as ae:  # noqa: BLE001
+                log.warning('apply_comments(task=%s) failed: %s', tid, ae)
+            done += 1
+            counters['comments'] = c_count
+            counters['tasks_with_comments_processed'] = done
+            if done % 25 == 0 or done == total:
+                try:
+                    _upsert_sync_state(
+                        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                        current_phase='comments', counters=counters,
+                        outcome='running',
+                        warnings_list=metadata_warnings,
+                        errors_list=metadata_errors,
+                        _supa_fn=_supa_fn,
+                    )
+                except Exception as ckpt_err:  # noqa: BLE001
+                    log.warning('comments checkpoint failed at %s/%s: %s',
+                                done, total, ckpt_err)
+        return c_count
+
+    _run_phase('comments', _phase_comments, job_id=job_id, team_id=team_id,
+               dry_run=dry_run, scope=scope, counters=counters,
+               metadata_errors=metadata_errors,
+               metadata_warnings=metadata_warnings, _supa_fn=_supa_fn)
+
+    # =================================================================
+    # PHASE 9 (Tier 2) — time_entries (per task, via /team/{id}/time_entries)
+    # =================================================================
+    def _phase_time_entries():
+        try:
+            from clickup_apply import apply_time_entries  # type: ignore
+        except Exception as ie:  # noqa: BLE001
+            raise RuntimeError(f"clickup_apply.apply_time_entries unavailable: {ie}")
+
+        task_ids = _fetch_mirrored_task_ids()
+        te_count = int(counters.get('time_entries', 0) or 0)
+        done = int(counters.get('tasks_with_time_processed', 0) or 0)
+        total = len(task_ids)
+        counters['time_entries'] = te_count
+        counters['tasks_with_time_processed'] = done
+        counters['tasks_with_time_total'] = total
+        skip_n = done if (resume and done > 0) else 0
+        if skip_n >= total and total > 0:
+            log.info('resume: tasks_with_time_processed=%s already covers '
+                     'total=%s — time_entries phase no-op', skip_n, total)
+            return te_count
+        if skip_n > 0:
+            log.info('resume: skipping first %s/%s tasks for time_entries',
+                     skip_n, total)
+
+        # ClickUp limita /time_entries aos últimos ~30d sem start_date — pra
+        # garantir histórico completo, passamos start_date=0 (epoch) e
+        # end_date=now+1d. Ainda assim API pode capar; cobrir gaps via E3
+        # reconcile cron quando existir.
+        epoch_ms_now = int(time.time() * 1000) + 86_400_000  # +1 day buffer
+        for tid in task_ids[skip_n:]:
+            try:
+                entries = clickup.list_time_entries(
+                    team_id=team_id, task_id=tid,
+                    start_date=0, end_date=epoch_ms_now,
+                ) or []
+            except Exception as ve:  # noqa: BLE001
+                log.warning('list_time_entries(task=%s) failed: %s', tid, ve)
+                entries = []
+            try:
+                res = apply_time_entries(
+                    entries,
+                    source='bootstrap', dry_run=dry_run, _supa_fn=_supa_fn,
+                )
+                te_count += res['counters'].get('time_entries', 0)
+            except Exception as ae:  # noqa: BLE001
+                log.warning('apply_time_entries(task=%s) failed: %s', tid, ae)
+            done += 1
+            counters['time_entries'] = te_count
+            counters['tasks_with_time_processed'] = done
+            if done % 25 == 0 or done == total:
+                try:
+                    _upsert_sync_state(
+                        job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
+                        current_phase='time_entries', counters=counters,
+                        outcome='running',
+                        warnings_list=metadata_warnings,
+                        errors_list=metadata_errors,
+                        _supa_fn=_supa_fn,
+                    )
+                except Exception as ckpt_err:  # noqa: BLE001
+                    log.warning('time_entries checkpoint failed at %s/%s: %s',
+                                done, total, ckpt_err)
+        return te_count
+
+    _run_phase('time_entries', _phase_time_entries, job_id=job_id, team_id=team_id,
+               dry_run=dry_run, scope=scope, counters=counters,
+               metadata_errors=metadata_errors,
+               metadata_warnings=metadata_warnings, _supa_fn=_supa_fn)
+
+    # =================================================================
     # FINAL — outcome resolution
     # =================================================================
-    # E0.S11 — stuck: phase tasks terminou mas não cobriu todas as lists.
-    # Sinal pra E3 reconcile cron + dashboard saberem que o job morreu
-    # mid-loop (Railway cycle/SIGTERM). Não é 'finished'.
-    lp = int(counters.get('lists_processed', 0) or 0)
-    lt = int(counters.get('lists_total', 0) or 0)
-    tasks_phase_incomplete = lt > 0 and lp < lt
-    if tasks_phase_incomplete:
+    # E0.S11 + Tier 2 — stuck: qualquer fase iterativa terminou mas não cobriu
+    # todas as unidades de trabalho. Sinal pra E3 reconcile cron + dashboard
+    # saberem que o job morreu mid-loop (Railway cycle/SIGTERM).
+    def _incomplete(processed_key: str, total_key: str) -> bool:
+        total = int(counters.get(total_key, 0) or 0)
+        processed = int(counters.get(processed_key, 0) or 0)
+        return total > 0 and processed < total
+
+    any_incomplete = (
+        _incomplete('lists_processed', 'lists_total')
+        or _incomplete('views_parents_processed', 'views_parents_total')
+        or _incomplete('tasks_with_comments_processed', 'tasks_with_comments_total')
+        or _incomplete('tasks_with_time_processed', 'tasks_with_time_total')
+    )
+    if any_incomplete:
         outcome = 'stuck'
     elif counters.get('errors', 0) == 0:
         outcome = 'finished'

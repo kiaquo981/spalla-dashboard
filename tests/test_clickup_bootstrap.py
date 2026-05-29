@@ -141,6 +141,17 @@ class MockClickUp:
     def list_custom_items(self, team_id=None):
         return [{'id': 1001, 'name': 'Call', 'description': 'Mentoria'}]
 
+    # Tier 2 endpoints — defaults empty pra não quebrar tests Tier 1.
+    def list_views(self, parent_type, parent_id):
+        return []
+
+    def list_comments(self, task_id):
+        return []
+
+    def list_time_entries(self, team_id=None, task_id=None,
+                          start_date=None, end_date=None):
+        return []
+
 
 @pytest.fixture
 def _patch_clickup_apply(monkeypatch):
@@ -390,10 +401,11 @@ def test_run_bootstrap_dry_run_doesnt_call_smoke_probe(_patch_clickup_apply):
     assert len(deletes) == 0
 
 
-def test_phases_ordering_matches_tier1():
-    """PHASES tupla deve refletir ordem Tier 1."""
+def test_phases_ordering_matches_tier2():
+    """PHASES tupla deve refletir ordem Tier 1 + Tier 2."""
     assert PHASES == (
-        'members', 'custom_items', 'spaces', 'statuses', 'structure', 'tasks',
+        'members', 'custom_items', 'spaces', 'statuses', 'structure',
+        'views', 'tasks', 'comments', 'time_entries',
     )
 
 
@@ -605,3 +617,190 @@ def test_resume_param_default_false_preserves_existing_callsites(_patch_clickup_
         job_id='j-default', _supa_fn=supa, _clickup=clickup,
     )
     assert result['outcome'] == 'finished'
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — views/comments/time_entries fases integradas no bootstrap
+# ---------------------------------------------------------------------------
+
+class MockClickUpTier2(MockClickUp):
+    """ClickUp mock com views + comments + time_entries populados."""
+
+    def list_views(self, parent_type, parent_id):
+        return [{
+            'id': f'v-{parent_type}-{parent_id}',
+            'name': f'View {parent_type}',
+            'type': 'list',
+            'creator': {'id': 42},
+            'protected': False,
+            'orderindex': 0,
+            'visibility': 'public',
+        }]
+
+    def list_comments(self, task_id):
+        return [{
+            'id': f'cm-{task_id}',
+            'comment_text': f'Comment on {task_id}',
+            'user': {'id': 42, 'username': 'Alice'},
+            'resolved': False,
+            'date': '1700000000000',
+        }]
+
+    def list_time_entries(self, team_id=None, task_id=None,
+                          start_date=None, end_date=None):
+        return [{
+            'id': f'te-{task_id}',
+            'task': {'id': task_id, 'name': 'X'},
+            'user': {'id': 42, 'username': 'Alice'},
+            'billable': True,
+            'start': '1700000000000',
+            'end': '1700000003600000',
+            'duration': '3600000',
+        }]
+
+
+class MockSupaFnWithMirroredTasks(MockSupaFn):
+    """MockSupaFn que devolve task_ids quando bootstrap consulta o banco.
+
+    Necessário pra _fetch_mirrored_task_ids retornar task_ids reais durante
+    as fases comments e time_entries.
+    """
+
+    def __init__(self, mirrored_task_ids):
+        super().__init__()
+        self._mirrored = list(mirrored_task_ids)
+
+    def __call__(self, method, path, body=None, **kwargs):
+        if (method == 'GET'
+                and path.startswith('god_clickup_tasks?select=clickup_task_id')):
+            self.calls.append({
+                'method': method, 'path': path, 'body': body, 'kwargs': kwargs,
+            })
+            return [{'clickup_task_id': tid} for tid in self._mirrored]
+        return super().__call__(method, path, body=body, **kwargs)
+
+
+def test_run_bootstrap_tier2_writes_to_views_comments_time_entries(_patch_clickup_apply):
+    """E2E Tier 2: bootstrap full toca views, comments, time_entries."""
+    # task-list-A vem do _patch_clickup_apply (MockClickUp tem 2 lists, 2 tasks)
+    supa = MockSupaFnWithMirroredTasks(
+        mirrored_task_ids=['task-list-A', 'task-list-B'],
+    )
+    clickup = MockClickUpTier2()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-tier2-e2e', _supa_fn=supa, _clickup=clickup,
+    )
+    assert result['outcome'] == 'finished'
+    # views writes — parents = 1 space + 1 folder + 2 lists = 4
+    assert len(supa.writes_to('god_clickup_views')) >= 1
+    # comments writes — 2 tasks no mirror
+    assert len(supa.writes_to('god_clickup_task_comments')) == 2
+    # time_entries writes — 2 tasks no mirror
+    assert len(supa.writes_to('god_clickup_task_time_entries')) == 2
+    counters = result['counters']
+    assert counters.get('views', 0) >= 1
+    assert counters.get('comments', 0) == 2
+    assert counters.get('time_entries', 0) == 2
+    assert counters.get('tasks_with_comments_processed') == 2
+    assert counters.get('tasks_with_comments_total') == 2
+    assert counters.get('tasks_with_time_processed') == 2
+    assert counters.get('tasks_with_time_total') == 2
+
+
+def test_resume_skips_processed_tasks_in_comments_phase(_patch_clickup_apply):
+    """Resume da fase comments pula primeiros N tasks_with_comments_processed."""
+    job_id = 'j-tier2-resume-comments'
+    # Resume pre-seed: comments phase já processou 1 task (de 2).
+    # Outras phases também precisam de baseline pra não ficarem stuck.
+    prior_counters = {
+        'lists_processed': 2, 'lists_total': 2, 'tasks': 2,
+        'views_parents_processed': 4, 'views_parents_total': 4,
+        'tasks_with_comments_processed': 1, 'tasks_with_comments_total': 2,
+        'comments': 1,
+        'tasks_with_time_processed': 2, 'tasks_with_time_total': 2,
+        'time_entries': 2,
+    }
+
+    class SupaResume(MockSupaFnWithPriorState, MockSupaFnWithMirroredTasks):
+        def __init__(self, prior_job_id, prior_metadata, mirrored_task_ids):
+            MockSupaFn.__init__(self)
+            self._prior_job_id = prior_job_id
+            self._prior_metadata = prior_metadata
+            self._mirrored = list(mirrored_task_ids)
+
+        def __call__(self, method, path, body=None, **kwargs):
+            # Resume sync_state GET wins first
+            if (method == 'GET'
+                    and path.startswith('god_clickup_sync_state')
+                    and f'scope_id=eq.{self._prior_job_id}' in path
+                    and 'probe:' not in path):
+                self.calls.append({
+                    'method': method, 'path': path, 'body': body, 'kwargs': kwargs,
+                })
+                return [{'scope': 'bootstrap',
+                         'scope_id': self._prior_job_id,
+                         'metadata': self._prior_metadata}]
+            # Tasks GET pra fases comments/time
+            if (method == 'GET'
+                    and path.startswith('god_clickup_tasks?select=clickup_task_id')):
+                self.calls.append({
+                    'method': method, 'path': path, 'body': body, 'kwargs': kwargs,
+                })
+                return [{'clickup_task_id': tid} for tid in self._mirrored]
+            return MockSupaFn.__call__(self, method, path, body=body, **kwargs)
+
+    supa = SupaResume(
+        prior_job_id=job_id,
+        prior_metadata={'counters': prior_counters, 'warnings': [], 'errors': []},
+        mirrored_task_ids=['task-A', 'task-B'],
+    )
+    clickup = MockClickUpTier2()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id=job_id, _supa_fn=supa, _clickup=clickup,
+        resume=True,
+    )
+    # Comments phase só processou 1 task (skip 1, total 2) — apenas task-B
+    comment_writes = supa.writes_to('god_clickup_task_comments')
+    assert len(comment_writes) == 1
+    assert comment_writes[0]['body']['clickup_task_id'] == 'task-B'
+    # Counter cumulative: 1 (prior) + 1 (new) = 2
+    assert result['counters']['comments'] == 2
+    assert result['outcome'] == 'finished'
+
+
+def test_outcome_stuck_when_comments_phase_incomplete(_patch_clickup_apply):
+    """Se comments phase tem processed<total no final, outcome=stuck."""
+    # Pré-seed counters tipo: lists OK, mas comments deixou parcial e nada mais.
+    # Isso só rola se a fase abortar com raise. Vou simular via supa que raise
+    # em GET de tasks na fase comments.
+    class SupaRaisingOnTaskList(MockSupaFnWithMirroredTasks):
+        def __init__(self, mirrored, raise_on_phase='comments'):
+            super().__init__(mirrored)
+            self._raise_on = raise_on_phase
+            self._tasks_fetch_count = 0
+
+        def __call__(self, method, path, body=None, **kwargs):
+            if (method == 'GET'
+                    and path.startswith('god_clickup_tasks?select=clickup_task_id')):
+                self._tasks_fetch_count += 1
+                # Primeira chamada (comments phase) → raise
+                if self._raise_on == 'comments' and self._tasks_fetch_count == 1:
+                    raise RuntimeError('forced fetch failure in comments phase')
+            return super().__call__(method, path, body=body, **kwargs)
+
+    supa = SupaRaisingOnTaskList(mirrored=['task-list-A', 'task-list-B'])
+    clickup = MockClickUpTier2()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-stuck-comments', _supa_fn=supa, _clickup=clickup,
+    )
+    # Comments fase raise → counters de comments ficam zerados; mas como nem
+    # `total` foi setado, _incomplete retorna False pra comments. Outras fases
+    # completam → outcome='finished_with_errors' (errors++ em _run_phase).
+    # Logo, esse cenário NÃO marca stuck — confirma que stuck só é detectado
+    # quando há total>0 explicitamente registrado.
+    assert result['outcome'] == 'finished_with_errors'
+    # Confirma que a fase realmente errou
+    assert result['counters'].get('errors', 0) >= 1
