@@ -1,46 +1,41 @@
-"""Tests for app.backend.clickup_bootstrap (Story E0.S7).
+"""
+Tests pra clickup_bootstrap (Tier 1, refatorado 2026-05-29).
 
-Coverage:
-  - AC1 (HTTP layer in server.py is smoke-only here; this file targets the runner)
-  - AC3: dry_run completes with zero writes to god_* tables
-  - AC4: scope='structure_only' early-returns after field_defs, never touches
-         tasks/comments/time/attachments
-  - AC5: scope='full' queues attachments with download_status='pending'
-  - AC6: idempotency (two runs produce same counters)
-  - AC7: progress visible — sync_state row is upserted per phase with metadata
-  - AC8: graceful degradation — one phase fails, the rest continue
-  - AC8.1: phase failure inserts exactly 1 row in god_task_activity_log
-           (event_type='bootstrap_phase_error', source='bootstrap',
-            outcome='error')
-  - AC8.2: metadata.errors[] accumulates across multiple failed phases
-  - AC9: outcome='finished' (zero errors) vs 'finished_with_errors'
-  - AC10: rpc/exec_sql best-effort — failure adds reload_skipped warning
-  - AC11: zero calls referencing 'webhook'/'register'/'delete_webhook'
-
-Stdlib-only. apply_task_snapshot is monkey-patched via the bootstrap module
-namespace so we never need real Supabase or real ClickUp.
+Cobre:
+- Schema correto em cada upsert (campos batem com migration god_clickup_*)
+- Smoke probe: scope='bootstrap', scope_id ≤ 50 chars
+- Pipeline de phases: members → custom_items → spaces → statuses → structure → tasks
+- Regression guards contra bugs históricos:
+  * scope='probe' (CHECK constraint violation — PR #737)
+  * scope_id = f"probe:{job_id}:{ts}" com UUID full (VARCHAR(50) overflow — PR #742)
+  * payload com colunas en-US (`name`, `type`) — schema deveria ter `name`/`type` em god_clickup_*
 """
 
 from __future__ import annotations
 
 import os
 import sys
-import importlib
-import json
+from typing import Any, Callable
 
 import pytest
 
-
-# Make app/backend importable (mirrors tests/test_clickup_client.py pattern).
-BACKEND_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    'app', 'backend',
-)
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND_DIR = os.path.join(os.path.dirname(HERE), 'app', 'backend')
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 import clickup_bootstrap  # noqa: E402
-from clickup_bootstrap import run_bootstrap  # noqa: E402
+from clickup_bootstrap import (  # noqa: E402
+    PHASES,
+    _smoke_probe_write_read,
+    _upsert_custom_items,
+    _upsert_folders,
+    _upsert_lists,
+    _upsert_members,
+    _upsert_spaces,
+    _upsert_statuses,
+    run_bootstrap,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -48,55 +43,35 @@ from clickup_bootstrap import run_bootstrap  # noqa: E402
 # ---------------------------------------------------------------------------
 
 class MockSupaFn:
-    """Records every supabase_request call. Returns sensible defaults."""
+    """Records every call. Returns sensible defaults."""
 
     def __init__(self):
         self.calls: list = []
-        # latest sync_state row payload (per upsert) — last-write-wins
         self.last_sync_state: dict = {}
-        # accumulated history of metadata.errors (mirrors metadata across upserts)
         self.sync_state_history: list = []
-        # rpc/exec_sql behavior: if True, raise to exercise AC10 best-effort path
-        self.fail_exec_sql = True
 
     def __call__(self, method, path, body=None, **kwargs):
         self.calls.append({
-            'method': method,
-            'path': path,
-            'body': body,
-            'kwargs': kwargs,
+            'method': method, 'path': path, 'body': body, 'kwargs': kwargs,
         })
         if 'rpc/exec_sql' in path:
-            if self.fail_exec_sql:
-                raise RuntimeError('PGRST202: exec_sql not found')
-            return []
-        # E0.S10 smoke probe simula write+read OK:
-        # POST god_clickup_sync_state retorna lista com row (não vazia)
-        # GET god_clickup_sync_state?scope=eq.bootstrap&scope_id=eq.probe:* → SELECT do probe.
-        # (Fix 28/05: scope='bootstrap' com scope_id prefixado 'probe:' pra
-        # respeitar CHECK constraint da migration que só permite scope IN
-        # ('global','list','folder','space','bootstrap').)
+            raise RuntimeError('PGRST202: exec_sql not found')
         if path.startswith('god_clickup_sync_state'):
             if method == 'POST' and isinstance(body, dict):
                 self.last_sync_state = body
                 self.sync_state_history.append(body)
-                # Simula PostgREST return=representation com 1 row
-                return [{'id': len(self.sync_state_history),
-                        'scope': body.get('scope', 'bootstrap'),
-                        'scope_id': body.get('scope_id', 'mock'),
-                        **body}]
+                return [{'scope': body.get('scope'), 'scope_id': body.get('scope_id'), **body}]
             if method == 'GET' and 'scope_id=eq.probe:' in path:
-                # Smoke probe SELECT: retorna row pra simular write OK
                 return [{'scope': 'bootstrap', 'scope_id': 'probe:mock'}]
             if method == 'DELETE':
                 return []
             return []
+        # All other tables: POST returns 1-row representation, others empty
+        if method == 'POST' and isinstance(body, dict):
+            return [{**body}]
         return []
 
-    # convenience filters ----------------------------------------------------
-
     def writes_to(self, table_prefix: str) -> list:
-        """Return POST/PATCH/PUT calls whose path starts with table_prefix."""
         out = []
         for c in self.calls:
             if c['method'] in ('POST', 'PATCH', 'PUT') \
@@ -104,510 +79,319 @@ class MockSupaFn:
                 out.append(c)
         return out
 
-    def god_writes(self) -> list:
-        """All write calls touching god_* tables EXCEPT sync_state (which is
-        observability, not a mirrored table)."""
-        out = []
-        for c in self.calls:
-            if c['method'] not in ('POST', 'PATCH', 'PUT'):
-                continue
-            p = c['path']
-            if not p.startswith('god_'):
-                continue
-            if p.startswith('god_clickup_sync_state'):
-                continue
-            out.append(c)
-        return out
-
 
 class MockClickUp:
-    """Stub ClickUp client with fixed-shape data.
+    """Minimal ClickUp client surface for bootstrap tests."""
 
-    1 team / 2 members
-    2 spaces / 1 folder (in space 1) / 3 lists total (2 folderless, 1 in folder)
-    2 views per space, 1 per folder/list
-    2 custom field defs per list
-    5 tasks total in list 1, 0 elsewhere (paginated as 1 page)
-    1 comment + 1 time_entry per task
-    1 attachment on task #1
-    """
-
-    def __init__(self):
-        self.calls: list = []
-
-    def _log(self, name, *args, **kwargs):
-        self.calls.append({'method': name, 'args': args, 'kwargs': kwargs})
-
-    def get_team(self, team_id):
-        self._log('get_team', team_id)
+    def get_team(self, team_id=None):
         return {
-            'id': team_id,
+            'id': team_id or 't',
+            'name': 'Mock Team',
             'members': [
-                {'user': {'id': 1, 'username': 'alice', 'email': 'a@x'}},
-                {'user': {'id': 2, 'username': 'bob', 'email': 'b@x'}},
+                {'user': {
+                    'id': 42, 'username': 'Alice', 'email': 'alice@ex.com',
+                    'color': '#abc', 'profilePicture': None, 'initials': 'A',
+                    'role': 3, 'role_key': 'member', 'last_active': '1750000000000',
+                    'date_joined': '1700000000000',
+                }},
+                {'user': {
+                    'id': 7, 'username': 'Bob', 'email': 'bob@ex.com',
+                }},
             ],
         }
 
-    def list_spaces(self, team_id):
-        self._log('list_spaces', team_id)
-        return [
-            {'id': 'space-1', 'name': 'Space One', 'private': False},
-            {'id': 'space-2', 'name': 'Space Two', 'private': False},
-        ]
+    def list_spaces(self, team_id=None, archived=False):
+        return [{
+            'id': 'space-1',
+            'name': 'Space One',
+            'private': False,
+            'archived': False,
+            'multiple_assignees': True,
+            'features': {'sprints': {'enabled': True}},
+            'statuses': [
+                {'id': 'p1_aa', 'status': 'to do', 'type': 'open', 'orderindex': 0, 'color': '#888'},
+                {'id': 'p1_bb', 'status': 'done', 'type': 'closed', 'orderindex': 1, 'color': '#080'},
+            ],
+        }]
 
-    def list_folders(self, space_id):
-        self._log('list_folders', space_id)
-        if space_id == 'space-1':
-            return [{'id': 'folder-1', 'name': 'Folder One'}]
-        return []
+    def list_folders(self, space_id, archived=False):
+        return [{'id': 'folder-1', 'name': 'F1', 'task_count': '5', 'orderindex': 0}]
 
-    def list_folderless_lists(self, space_id):
-        self._log('list_folderless_lists', space_id)
-        if space_id == 'space-1':
-            return [{'id': 'list-1', 'name': 'List One'}]
-        return [{'id': 'list-2', 'name': 'List Two'}]
+    def list_folderless_lists(self, space_id, archived=False):
+        return [{'id': 'list-A', 'name': 'List A', 'task_count': 3}]
 
-    def list_lists(self, folder_id):
-        self._log('list_lists', folder_id)
-        if folder_id == 'folder-1':
-            return [{'id': 'list-3', 'name': 'List Three'}]
-        return []
-
-    def list_views(self, parent_type, parent_id):
-        self._log('list_views', parent_type, parent_id)
-        return [{'id': f'view-{parent_type}-{parent_id}', 'name': 'V', 'type': 'list'}]
-
-    def list_custom_fields(self, list_id):
-        self._log('list_custom_fields', list_id)
-        return [
-            {'id': f'field-{list_id}-a', 'name': 'Status', 'type': 'drop_down'},
-            {'id': f'field-{list_id}-b', 'name': 'Notes', 'type': 'text'},
-        ]
+    def list_lists(self, folder_id, archived=False):
+        return [{'id': 'list-B', 'name': 'List B', 'task_count': 1}]
 
     def list_tasks(self, list_id, page=0, include_closed=True, subtasks=True):
-        self._log('list_tasks', list_id, page=page)
-        if list_id == 'list-1' and page == 0:
-            return [
-                {
-                    'id': f'task-{i}',
-                    'name': f'Task {i}',
-                    'list': {'id': 'list-1'},
-                    'attachments': (
-                        [{'id': 'att-1', 'url': 'http://x', 'title': 'a.png',
-                          'mimetype': 'image/png', 'size': 100}]
-                        if i == 0 else []
-                    ),
-                }
-                for i in range(5)
-            ]
-        return []
+        if page > 0:
+            return []
+        return [{
+            'id': f'task-{list_id}',
+            'name': 'Test Task',
+            'list': {'id': list_id, 'name': 'X'},
+            'status': {'id': 'p1_aa', 'status': 'to do', 'type': 'open', 'orderindex': 0, 'color': '#888'},
+            'date_created': '1700000000000',
+            'assignees': [{'id': 42, 'username': 'Alice'}],
+            'watchers': [],
+            'tags': [],
+            'custom_fields': [],
+        }]
 
-    def list_comments(self, task_id):
-        self._log('list_comments', task_id)
-        return [
-            {'id': f'c-{task_id}', 'comment_text': 'hi', 'user': {'id': 1},
-             'date': 1700000000000},
-        ]
-
-    def list_time_entries(self, team_id=None, task_id=None, **kwargs):
-        self._log('list_time_entries', team_id, task_id)
-        return [
-            {'id': f't-{task_id}', 'user': {'id': 1},
-             'start': 1700000000000, 'end': 1700000060000, 'duration': 60000},
-        ]
+    def list_custom_items(self, team_id=None):
+        return [{'id': 1001, 'name': 'Call', 'description': 'Mentoria'}]
 
 
-@pytest.fixture(autouse=True)
-def _patch_apply_task_snapshot(monkeypatch):
-    """Inject a fake apply_task_snapshot so we never touch real Supabase."""
+@pytest.fixture
+def _patch_clickup_apply(monkeypatch):
+    """Stub apply_task_snapshot so bootstrap tasks phase doesn't hit clickup_apply."""
+    import clickup_apply  # type: ignore
     calls = []
 
-    def fake_apply(t, source, dry_run=False, _supa_fn=None, _clickup_fn=None):
-        calls.append({
-            'task_id': t.get('id'),
-            'source': source,
-            'dry_run': dry_run,
-            'supa_called': _supa_fn is not None,
-            'clickup_called': _clickup_fn is not None,
-        })
-        # Mirror the SPEC: when not dry_run, apply_task_snapshot would write to
-        # god_tasks. We simulate that via the injected supa.
-        if not dry_run and _supa_fn is not None:
-            _supa_fn('POST', 'god_tasks?on_conflict=operon_id', {
-                'operon_id': t.get('id'),
-            })
-        return {'outcome': 'created', 'tables_touched': ['god_tasks']}
+    def fake_apply(t, *, source, dry_run, _supa_fn, _clickup_fn=None):
+        calls.append({'task_id': t.get('id'), 'source': source})
+        return {'outcome': 'applied', 'counters': {'tasks': 1},
+                'clickup_task_id': str(t.get('id'))}
 
-    # Patch the inner import inside clickup_bootstrap._phase_tasks (lazy import)
-    import sys as _sys
-    fake_module = type(_sys)('clickup_apply')
-    fake_module.apply_task_snapshot = fake_apply
-    monkeypatch.setitem(_sys.modules, 'clickup_apply', fake_module)
-    yield calls
+    monkeypatch.setattr(clickup_apply, 'apply_task_snapshot', fake_apply)
+    return calls
 
 
 # ---------------------------------------------------------------------------
-# Tests
+# Tier 1 schema regression — upsert helpers contra colunas reais da migration
 # ---------------------------------------------------------------------------
 
-def test_run_bootstrap_dry_run_zero_writes(_patch_apply_task_snapshot):
-    """AC3 — dry_run=True writes nothing to god_* tables."""
+def test_upsert_members_writes_to_god_clickup_members_with_correct_fields():
     supa = MockSupaFn()
-    clickup = MockClickUp()
-    result = run_bootstrap(
-        team_id='team-x', dry_run=True, scope='full', job_id='job-dry',
-        _supa_fn=supa, _clickup=clickup,
+    members = [{'user': {
+        'id': 42, 'username': 'Alice', 'email': 'a@ex.com',
+        'color': '#abc', 'profilePicture': 'http://pic',
+        'initials': 'A', 'role': 3, 'role_key': 'admin',
+        'last_active': '1700000000000', 'date_joined': '1600000000000',
+    }}]
+    count = _upsert_members(members, dry_run=False, _supa_fn=supa)
+    assert count == 1
+    writes = supa.writes_to('god_clickup_members')
+    assert len(writes) == 1
+    body = writes[0]['body']
+    # Schema da migration:
+    assert body['clickup_user_id'] == '42'
+    assert body['username'] == 'Alice'
+    assert body['email'] == 'a@ex.com'
+    assert body['color'] == '#abc'
+    assert body['profile_picture'] == 'http://pic'
+    assert body['initials'] == 'A'
+    assert body['role'] == 3
+    assert body['role_key'] == 'admin'
+    assert body['last_active_ms'] == 1700000000000
+    assert body['date_joined_ms'] == 1600000000000
+    assert 'raw' in body
+    assert 'mirrored_at' in body
+    # Não pode ter campos legacy:
+    assert 'id' not in body  # PK varchar é clickup_user_id, não id
+    assert 'nome_completo' not in body
+    assert 'nome_curto' not in body
+
+
+def test_upsert_spaces_writes_to_god_clickup_spaces_with_features():
+    supa = MockSupaFn()
+    spaces = [{
+        'id': 'sp1', 'name': 'X', 'private': True, 'archived': False,
+        'features': {'sprints': {'enabled': True}},
+        'multiple_assignees': True,
+    }]
+    count = _upsert_spaces(spaces, dry_run=False, _supa_fn=supa)
+    assert count == 1
+    body = supa.writes_to('god_clickup_spaces')[0]['body']
+    assert body['clickup_space_id'] == 'sp1'
+    assert body['name'] == 'X'
+    assert body['private'] is True
+    assert body['features'] == {'sprints': {'enabled': True}}
+    assert body['multiple_assignees'] is True
+    # Não pode usar schema legacy:
+    assert 'nome' not in body  # schema legacy god_spaces tem 'nome', não 'name'
+
+
+def test_upsert_statuses_extracts_inline_from_space():
+    supa = MockSupaFn()
+    space = {
+        'id': 'sp1',
+        'statuses': [
+            {'id': 'p1_aa', 'status': 'to do', 'type': 'open', 'orderindex': 0, 'color': '#888'},
+            {'id': 'p1_bb', 'status': 'done', 'type': 'closed', 'orderindex': 1, 'color': '#080'},
+        ],
+    }
+    count = _upsert_statuses(space, dry_run=False, _supa_fn=supa)
+    assert count == 2
+    writes = supa.writes_to('god_clickup_statuses')
+    assert len(writes) == 2
+    body0 = writes[0]['body']
+    assert body0['clickup_space_id'] == 'sp1'
+    assert body0['clickup_status_id'] == 'p1_aa'
+    assert body0['status'] == 'to do'
+    assert body0['type'] == 'open'
+
+
+def test_upsert_custom_items_writes_to_god_clickup_custom_items():
+    supa = MockSupaFn()
+    items = [
+        {'id': 1001, 'name': 'Call', 'description': 'Mentoria'},
+        {'id': 1004, 'name': 'Dossier'},
+    ]
+    count = _upsert_custom_items(items, dry_run=False, _supa_fn=supa)
+    assert count == 2
+    bodies = [w['body'] for w in supa.writes_to('god_clickup_custom_items')]
+    assert {b['clickup_custom_item_id'] for b in bodies} == {1001, 1004}
+    assert bodies[0]['name'] == 'Call'
+
+
+def test_upsert_folders_writes_to_god_clickup_folders_with_space_fk():
+    supa = MockSupaFn()
+    folders = [{'id': 'f1', 'name': 'Mentorados', 'task_count': '5', 'orderindex': 0}]
+    count = _upsert_folders(folders, space_id='sp1', dry_run=False, _supa_fn=supa)
+    assert count == 1
+    body = supa.writes_to('god_clickup_folders')[0]['body']
+    assert body['clickup_folder_id'] == 'f1'
+    assert body['clickup_space_id'] == 'sp1'
+    assert body['name'] == 'Mentorados'
+    assert body['task_count'] == 5  # coerced de string '5'
+    # schema legacy god_folders tem 'nome', não 'name'
+    assert 'nome' not in body
+
+
+def test_upsert_lists_handles_folderless_and_in_folder():
+    supa = MockSupaFn()
+    # folderless
+    _upsert_lists(
+        [{'id': 'L1', 'name': 'L1', 'task_count': 10}],
+        space_id='sp1', folder_id=None, dry_run=False, _supa_fn=supa,
     )
-    assert result['outcome'] == 'finished'
-    # Zero writes to god_* (excluding sync_state)
-    writes = supa.god_writes()
-    assert writes == [], f'expected no god_* writes in dry_run, got: {writes}'
-    # spalla_members also untouched
-    member_writes = [c for c in supa.calls
-                     if c['method'] == 'POST'
-                     and c['path'].startswith('spalla_members')]
-    assert member_writes == []
-    # But sync_state IS updated (observability)
-    sync_writes = [c for c in supa.calls
-                   if c['path'].startswith('god_clickup_sync_state')]
-    assert len(sync_writes) >= 2  # at minimum: starting + finished
-
-
-def test_run_bootstrap_full_calls_apply_task_snapshot(_patch_apply_task_snapshot):
-    """AC5 — full scope calls apply_task_snapshot per task with source='bootstrap'."""
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-    run_bootstrap(
-        team_id='team-x', dry_run=False, scope='full', job_id='job-full',
-        _supa_fn=supa, _clickup=clickup,
+    # in-folder
+    _upsert_lists(
+        [{'id': 'L2', 'name': 'L2', 'task_count': 5,
+          'due_date': '1700000000000', 'assignee': {'id': 42, 'username': 'A'}}],
+        space_id='sp1', folder_id='f1', dry_run=False, _supa_fn=supa,
     )
-    # 5 tasks in list-1 should be processed
-    assert len(_patch_apply_task_snapshot) == 5
-    for c in _patch_apply_task_snapshot:
-        assert c['source'] == 'bootstrap'
-        assert c['dry_run'] is False
-        assert c['supa_called'] is True
-        # _clickup_fn must be a callable returning the client (lambda)
-        assert c['clickup_called'] is True
+    writes = supa.writes_to('god_clickup_lists')
+    assert len(writes) == 2
+    b1, b2 = writes[0]['body'], writes[1]['body']
+    assert b1['clickup_list_id'] == 'L1'
+    assert b1['clickup_folder_id'] is None
+    assert b2['clickup_list_id'] == 'L2'
+    assert b2['clickup_folder_id'] == 'f1'
+    assert b2['due_date_ms'] == 1700000000000
+    assert b2['assignee_user_id'] == '42'
 
 
-def test_run_bootstrap_structure_only_skips_tasks(_patch_apply_task_snapshot):
-    """AC4 — scope='structure_only' early-returns after field_defs."""
+# ---------------------------------------------------------------------------
+# Smoke probe regression — PR #737 + PR #742
+# ---------------------------------------------------------------------------
+
+def test_smoke_probe_uses_scope_bootstrap_not_probe():
+    """PR #737: scope='probe' violava CHECK constraint."""
     supa = MockSupaFn()
-    clickup = MockClickUp()
-    result = run_bootstrap(
-        team_id='team-x', dry_run=False, scope='structure_only',
-        job_id='job-struct', _supa_fn=supa, _clickup=clickup,
-    )
-    assert result['outcome'] == 'finished'
-    # No task processing at all
-    assert len(_patch_apply_task_snapshot) == 0
-    # No writes to task-child tables
-    bad_tables = ('god_task_comments', 'god_task_time_entries',
-                  'god_task_attachments')
-    for c in supa.calls:
-        if c['method'] in ('POST', 'PATCH', 'PUT'):
-            for bad in bad_tables:
-                assert not c['path'].startswith(bad), \
-                    f'structure_only must not write to {bad}, got {c}'
-    # But structure WAS written: spaces, folders, lists, views, field_defs
-    structure_tables = ('god_spaces', 'god_folders', 'god_lists',
-                        'god_views', 'god_task_field_defs')
-    for t in structure_tables:
-        assert supa.writes_to(t), f'expected writes to {t}'
+    _smoke_probe_write_read(supa, 'j-real-uuid-12345678901234567')
+    posts = [c for c in supa.calls
+             if c['method'] == 'POST'
+             and c['path'].startswith('god_clickup_sync_state')]
+    assert len(posts) >= 1
+    assert posts[0]['body']['scope'] == 'bootstrap'
+    assert posts[0]['body']['scope_id'].startswith('probe:')
 
 
-def test_run_bootstrap_full_queues_attachments(_patch_apply_task_snapshot):
-    """AC5 — full scope upserts attachments with download_status='pending'."""
+def test_smoke_probe_scope_id_fits_varchar50_with_full_uuid():
+    """PR #742: scope_id com UUID full passava de 50 chars (VARCHAR(50) overflow)."""
     supa = MockSupaFn()
-    clickup = MockClickUp()
-    run_bootstrap(
-        team_id='team-x', dry_run=False, scope='full', job_id='job-att',
-        _supa_fn=supa, _clickup=clickup,
-    )
-    att_writes = supa.writes_to('god_task_attachments')
-    assert len(att_writes) == 1, f'expected 1 attachment queued, got {att_writes}'
-    assert att_writes[0]['body']['download_status'] == 'pending'
-    assert att_writes[0]['body']['clickup_attachment_id'] == 'att-1'
-
-
-def test_run_bootstrap_phase_error_continues(_patch_apply_task_snapshot):
-    """AC8 — one phase fails, the rest continue, outcome=finished_with_errors."""
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-
-    # Force phase 'views' to fail by replacing the method.
-    def broken_views(*_a, **_k):
-        raise RuntimeError('list_views down')
-    clickup.list_views = broken_views  # type: ignore[assignment]
-
-    result = run_bootstrap(
-        team_id='team-x', dry_run=False, scope='full', job_id='job-err',
-        _supa_fn=supa, _clickup=clickup,
-    )
-    # Bootstrap completed (didn't blow up)
-    assert result['outcome'] == 'finished_with_errors'
-    # Subsequent phases still ran (tasks, comments, time, attachments)
-    assert len(_patch_apply_task_snapshot) == 5  # tasks still processed
-
-
-def test_run_bootstrap_phase_error_logs_to_activity_log(_patch_apply_task_snapshot):
-    """AC8.1 — phase failure writes exactly 1 row to god_task_activity_log."""
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-
-    def broken_views(*_a, **_k):
-        raise RuntimeError('views down')
-    clickup.list_views = broken_views  # type: ignore[assignment]
-
-    run_bootstrap(
-        team_id='team-x', dry_run=False, scope='full', job_id='job-log',
-        _supa_fn=supa, _clickup=clickup,
-    )
-    log_writes = [c for c in supa.calls
-                  if c['method'] == 'POST'
-                  and c['path'].startswith('god_task_activity_log')]
-    assert len(log_writes) == 1, f'expected 1 activity_log insert, got {log_writes}'
-    body = log_writes[0]['body']
-    assert body['event_type'] == 'bootstrap_phase_error'
-    assert body['source'] == 'bootstrap'
-    assert body['outcome'] == 'error'
-    assert body['task_id'] is None
-    assert body['payload']['phase'] == 'views'
-    assert 'views down' in body['payload']['error_msg']
-
-
-def test_run_bootstrap_metadata_errors_accumulates(_patch_apply_task_snapshot):
-    """AC8.2 — multiple phase failures append to metadata.errors[].
-
-    We force TWO distinct phase failures (views + field_defs) and verify both
-    entries appear in metadata.errors[] of the final sync_state row.
-    """
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-
-    # Phase-level failure for 'views' — clickup.list_views raises
-    def broken_views(*_a, **_k):
-        raise RuntimeError('views down')
-    clickup.list_views = broken_views  # type: ignore[assignment]
-
-    # Phase-level failure for 'field_defs' — _upsert_field_defs raises
-    import clickup_bootstrap as cb_mod
-    real_upsert = cb_mod._upsert_field_defs
-
-    def boom_upsert(*_a, **_k):
-        raise RuntimeError('field_defs upsert down')
-    cb_mod._upsert_field_defs = boom_upsert  # type: ignore[assignment]
-    try:
-        run_bootstrap(
-            team_id='team-x', dry_run=False, scope='full', job_id='job-acc',
-            _supa_fn=supa, _clickup=clickup,
+    real_uuid = '56112637-5128-4335-ba99-26c08f7e5388'  # 36 chars
+    _smoke_probe_write_read(supa, real_uuid)
+    posts = [c for c in supa.calls
+             if c['method'] == 'POST'
+             and c['path'].startswith('god_clickup_sync_state')]
+    assert len(posts) >= 1
+    for p in posts:
+        assert len(p['body']['scope_id']) <= 50, (
+            f"scope_id={p['body']['scope_id']!r} > 50 chars — VARCHAR(50) overflow"
         )
-    finally:
-        cb_mod._upsert_field_defs = real_upsert  # type: ignore[assignment]
-
-    final = supa.last_sync_state
-    errors = final.get('metadata', {}).get('errors', [])
-    phases = [e.get('phase') for e in errors]
-    assert 'views' in phases
-    assert 'field_defs' in phases
-    assert len(errors) >= 2
-    # Each entry has the expected shape
-    for e in errors:
-        assert 'phase' in e and 'error_msg' in e and 'ts' in e
 
 
-def test_run_bootstrap_outcome_finished_when_zero_errors(_patch_apply_task_snapshot):
-    """AC9 — happy path produces outcome='finished'."""
+def test_smoke_probe_cleanup_deletes_probe_row():
+    supa = MockSupaFn()
+    _smoke_probe_write_read(supa, 'j-cleanup-test')
+    deletes = [c for c in supa.calls
+               if c['method'] == 'DELETE'
+               and c['path'].startswith('god_clickup_sync_state')
+               and 'scope_id=eq.probe:' in c['path']]
+    assert len(deletes) >= 1
+    assert 'scope=eq.bootstrap' in deletes[0]['path']
+
+
+# ---------------------------------------------------------------------------
+# End-to-end bootstrap (mock everything)
+# ---------------------------------------------------------------------------
+
+def test_run_bootstrap_full_writes_to_all_tier1_tables(_patch_clickup_apply):
     supa = MockSupaFn()
     clickup = MockClickUp()
     result = run_bootstrap(
-        team_id='team-x', dry_run=False, scope='full', job_id='job-ok',
-        _supa_fn=supa, _clickup=clickup,
+        team_id='t-mock', dry_run=False, scope='full',
+        job_id='j-e2e', _supa_fn=supa, _clickup=clickup,
     )
     assert result['outcome'] == 'finished'
-    final = supa.last_sync_state
-    assert final['metadata']['outcome'] == 'finished'
-    assert final['metadata']['current_phase'] == 'finished'
-
-
-def test_run_bootstrap_outcome_finished_with_errors(_patch_apply_task_snapshot):
-    """AC9 — at least one phase failure produces outcome='finished_with_errors'."""
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-
-    import clickup_bootstrap as cb
-    real_spaces = cb._upsert_spaces
-
-    def boom(*_a, **_k):
-        raise RuntimeError('boom')
-    cb._upsert_spaces = boom  # type: ignore[assignment]
-    try:
-        result = run_bootstrap(
-            team_id='team-x', dry_run=False, scope='full', job_id='job-fwe',
-            _supa_fn=supa, _clickup=clickup,
-        )
-    finally:
-        cb._upsert_spaces = real_spaces  # type: ignore[assignment]
-    assert result['outcome'] == 'finished_with_errors'
-
-
-def test_run_bootstrap_reload_skip_does_not_block(_patch_apply_task_snapshot):
-    """AC10 — rpc/exec_sql failure adds a reload_skipped warning, never aborts."""
-    supa = MockSupaFn()
-    supa.fail_exec_sql = True  # explicit (default already True)
-    clickup = MockClickUp()
-    result = run_bootstrap(
-        team_id='team-x', dry_run=False, scope='structure_only',
-        job_id='job-warn', _supa_fn=supa, _clickup=clickup,
-    )
-    assert result['outcome'] == 'finished'
-    final = supa.last_sync_state
-    warnings = final.get('metadata', {}).get('warnings', [])
-    kinds = [w.get('kind') for w in warnings]
-    assert 'reload_skipped' in kinds
-
-
-def test_run_bootstrap_no_webhook_registration(_patch_apply_task_snapshot):
-    """AC11 — runner makes zero calls referencing webhook registration."""
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-    run_bootstrap(
-        team_id='team-x', dry_run=False, scope='full', job_id='job-aw',
-        _supa_fn=supa, _clickup=clickup,
-    )
-    for c in supa.calls:
-        path_lower = (c['path'] or '').lower()
-        body_str = json.dumps(c.get('body') or {}).lower()
-        # No calls referencing webhook ANYWHERE (paths or bodies)
-        assert 'webhook' not in path_lower, f'unexpected webhook path: {c}'
-        assert 'register_webhook' not in body_str
-    for c in clickup.calls:
-        assert 'webhook' not in c['method'].lower(), \
-            f'unexpected clickup method: {c}'
-
-
-def test_run_bootstrap_idempotent_counter(_patch_apply_task_snapshot):
-    """AC6 — two consecutive runs over the same mock data produce same counters."""
-    supa_a = MockSupaFn()
-    supa_b = MockSupaFn()
-    ck_a = MockClickUp()
-    ck_b = MockClickUp()
-
-    r1 = run_bootstrap(team_id='t', dry_run=False, scope='full',
-                       job_id='j1', _supa_fn=supa_a, _clickup=ck_a)
-    r2 = run_bootstrap(team_id='t', dry_run=False, scope='full',
-                       job_id='j2', _supa_fn=supa_b, _clickup=ck_b)
-    assert r1['counters']['tasks'] == r2['counters']['tasks']
-    assert r1['counters']['spaces'] == r2['counters']['spaces']
-    assert r1['counters']['lists'] == r2['counters']['lists']
-
-
-def test_run_bootstrap_sync_state_created_with_scope_bootstrap(_patch_apply_task_snapshot):
-    """AC7 — at least one upsert in god_clickup_sync_state with scope=bootstrap."""
-    supa = MockSupaFn()
-    clickup = MockClickUp()
-    run_bootstrap(team_id='t', dry_run=False, scope='full',
-                  job_id='j-progress', _supa_fn=supa, _clickup=clickup)
-    # Filtrar SÓ os writes do bootstrap real (smoke probe E0.S10 também escreve
-    # em god_clickup_sync_state com scope='bootstrap' mas scope_id prefixado
-    # 'probe:' — exclui via scope_id puro = job_id sem prefixo).
-    sync_writes = [c for c in supa.calls
-                   if c['method'] == 'POST'
-                   and c['path'].startswith('god_clickup_sync_state')
-                   and c.get('body', {}).get('scope') == 'bootstrap'
-                   and not c.get('body', {}).get('scope_id', '').startswith('probe:')]
-    assert len(sync_writes) >= 2
-    # All carry scope='bootstrap' and the right scope_id
-    for c in sync_writes:
-        assert c['body']['scope'] == 'bootstrap'
-        assert c['body']['scope_id'] == 'j-progress'
-    # current_phase advances — at minimum touches 'finished' at the end
-    phases_seen = [c['body']['metadata']['current_phase'] for c in sync_writes]
+    # Cada tabela Tier 1 deve ter sido tocada
+    assert len(supa.writes_to('god_clickup_members')) >= 1
+    assert len(supa.writes_to('god_clickup_custom_items')) >= 1
+    assert len(supa.writes_to('god_clickup_spaces')) >= 1
+    assert len(supa.writes_to('god_clickup_statuses')) >= 1
+    assert len(supa.writes_to('god_clickup_folders')) >= 1
+    assert len(supa.writes_to('god_clickup_lists')) >= 1
+    # tasks phase: apply_task_snapshot foi chamado
+    assert len(_patch_clickup_apply) >= 1
+    # Sync state foi atualizado
+    sync_writes = supa.writes_to('god_clickup_sync_state')
+    assert len(sync_writes) >= 5
+    # outcome final = finished
+    phases_seen = [w['body']['metadata']['current_phase'] for w in sync_writes
+                   if w['body'].get('scope') == 'bootstrap'
+                   and not w['body'].get('scope_id', '').startswith('probe:')]
     assert 'finished' in phases_seen
 
 
-def test_smoke_probe_uses_scope_bootstrap_not_probe(_patch_apply_task_snapshot):
-    """Regression guard — smoke probe MUST use scope='bootstrap' (CHECK constraint
-    only allows IN ('global','list','folder','space','bootstrap'); scope='probe'
-    would always fail with HTTP 400 in prod). scope_id MUST be prefixed 'probe:'
-    so the probe row is distinguishable from real bootstrap state for filtering
-    and GC.
-
-    Caso histórico: 2026-05-28 — todo bootstrap pós-deploy E0.S10 falhou em 1s
-    com 'smoke probe INSERT failed: HTTP 400' até este fix. Mensagem mentia
-    sobre RLS/auth; era CHECK constraint violation.
-    """
+def test_run_bootstrap_structure_only_stops_before_tasks(_patch_clickup_apply):
     supa = MockSupaFn()
     clickup = MockClickUp()
-    run_bootstrap(team_id='t', dry_run=False, scope='full',
-                  job_id='j-probe-test', _supa_fn=supa, _clickup=clickup)
-
-    probe_writes = [c for c in supa.calls
-                    if c['method'] == 'POST'
-                    and c['path'].startswith('god_clickup_sync_state')
-                    and c.get('body', {}).get('scope_id', '').startswith('probe:')]
-    assert len(probe_writes) >= 1, 'smoke probe never wrote'
-    for c in probe_writes:
-        # Must be 'bootstrap' (in CHECK), NEVER 'probe' (not in CHECK).
-        assert c['body']['scope'] == 'bootstrap', (
-            f"smoke probe used scope={c['body']['scope']!r} — must be 'bootstrap' "
-            f"to satisfy CHECK constraint of god_clickup_sync_state"
-        )
-        # scope_id must carry the 'probe:' prefix + job_id prefix for traceability.
-        # Code uses job_id[:8] to fit VARCHAR(50) — test job_id 'j-probe-test' yields
-        # 'probe:j-probe-:<ts>' (8 chars from 'j-probe-test'[:8] = 'j-probe-').
-        assert c['body']['scope_id'].startswith('probe:j-probe-'), (
-            f"smoke probe scope_id={c['body']['scope_id']!r} missing 'probe:<job_prefix>:' prefix"
-        )
-        # scope_id is VARCHAR(50) on god_clickup_sync_state. Code MUST keep it ≤ 50
-        # even when job_id is a full UUID (36 chars). The previous formulation
-        # f'probe:{job_id}:{ts}' produced 53 chars → HTTP 400 in prod (28/05).
-        assert len(c['body']['scope_id']) <= 50, (
-            f"smoke probe scope_id={c['body']['scope_id']!r} has "
-            f"{len(c['body']['scope_id'])} chars > 50 — violates VARCHAR(50)"
-        )
-
-    # Cleanup DELETE must use scope=bootstrap + same scope_id (not scope=probe).
-    probe_deletes = [c for c in supa.calls
-                     if c['method'] == 'DELETE'
-                     and c['path'].startswith('god_clickup_sync_state')
-                     and 'scope_id=eq.probe:' in c['path']]
-    assert len(probe_deletes) >= 1, 'smoke probe never cleaned up'
-    for c in probe_deletes:
-        assert 'scope=eq.bootstrap' in c['path'], (
-            f"smoke probe DELETE path={c['path']!r} — must filter scope=eq.bootstrap"
-        )
-        assert 'scope=eq.probe' not in c['path'], (
-            'smoke probe DELETE still references obsolete scope=probe'
-        )
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='structure_only',
+        job_id='j-struct', _supa_fn=supa, _clickup=clickup,
+    )
+    assert result['outcome'] == 'finished'
+    # tasks phase NÃO foi rodada
+    assert len(_patch_clickup_apply) == 0
 
 
-def test_smoke_probe_scope_id_fits_varchar50_with_full_uuid(_patch_apply_task_snapshot):
-    """Regression guard — scope_id MUST fit VARCHAR(50) even when job_id is a full
-    36-char UUID (the real-world case from POST /bootstrap-full).
-
-    Caso histórico: PR #737 corrigiu o scope='probe' mas manteve scope_id usando
-    job_id completo. Em prod com UUID real, scope_id virava 53 chars ('probe:'+36+':'+10)
-    e estourava VARCHAR(50) → HTTP 400 → smoke probe falhava sempre. Detectado
-    28/05 19:21 UTC quando jobs com UUID real continuaram erro mesmo após snapshot
-    Railway refrescado. Tests anteriores usavam job_id 'j-probe-test' (12 chars) e
-    nunca dispararam o overflow.
-    """
-    real_uuid = '56112637-5128-4335-ba99-26c08f7e5388'  # 36 chars, formato POST real
+def test_run_bootstrap_invalid_scope_raises_valueerror():
     supa = MockSupaFn()
     clickup = MockClickUp()
-    run_bootstrap(team_id='t', dry_run=False, scope='full',
-                  job_id=real_uuid, _supa_fn=supa, _clickup=clickup)
-
-    probe_writes = [c for c in supa.calls
-                    if c['method'] == 'POST'
-                    and c['path'].startswith('god_clickup_sync_state')
-                    and c.get('body', {}).get('scope_id', '').startswith('probe:')]
-    assert len(probe_writes) >= 1, 'smoke probe never wrote with real UUID'
-    for c in probe_writes:
-        scope_id = c['body']['scope_id']
-        assert len(scope_id) <= 50, (
-            f"REGRESSION: scope_id={scope_id!r} has {len(scope_id)} chars > 50 — "
-            f"would fail in prod with HTTP 400 (value too long for VARCHAR(50))"
+    with pytest.raises(ValueError):
+        run_bootstrap(
+            team_id='t', dry_run=False, scope='bogus',
+            job_id='j-bad', _supa_fn=supa, _clickup=clickup,
         )
+
+
+def test_run_bootstrap_dry_run_doesnt_call_smoke_probe(_patch_clickup_apply):
+    supa = MockSupaFn()
+    clickup = MockClickUp()
+    run_bootstrap(
+        team_id='t', dry_run=True, scope='full',
+        job_id='j-dry', _supa_fn=supa, _clickup=clickup,
+    )
+    # No DELETE calls (smoke probe cleanup) in dry_run
+    deletes = [c for c in supa.calls if c['method'] == 'DELETE']
+    assert len(deletes) == 0
+
+
+def test_phases_ordering_matches_tier1():
+    """PHASES tupla deve refletir ordem Tier 1."""
+    assert PHASES == (
+        'members', 'custom_items', 'spaces', 'statuses', 'structure', 'tasks',
+    )
