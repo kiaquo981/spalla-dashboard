@@ -1739,7 +1739,7 @@
                 <div>
                   <div class="alerts-panel__group-label">Críticos</div>
                   <div class="alerts-panel__chips">
-                    <template x-for="alert in alertsCriticos" :key="(alert.mentorado_id||'')+(alert.alerta_tipo||'')+'c'">
+                    <template x-for="(alert, idx) in alertsCriticos" :key="(alert.mentorado_id||'')+(alert.alerta_tipo||'')+'c_'+idx">
                       <div class="alert-chip alert-chip--critico">
                         <span x-text="alert.mentorado_nome + ' · ' + alert.descricao"></span>
                         <button type="button" class="alert-chip__dismiss" @click="dismissAlert(alert)" :aria-label="'Dispensar: ' + alert.mentorado_nome">×</button>
@@ -1753,7 +1753,7 @@
                 <div>
                   <div class="alerts-panel__group-label">Altos</div>
                   <div class="alerts-panel__chips">
-                    <template x-for="alert in alertsAlto" :key="(alert.mentorado_id||'')+(alert.alerta_tipo||'')+'a'">
+                    <template x-for="(alert, idx) in alertsAlto" :key="(alert.mentorado_id||'')+(alert.alerta_tipo||'')+'a_'+idx">
                       <div class="alert-chip alert-chip--alto">
                         <span x-text="alert.mentorado_nome + ' · ' + alert.descricao"></span>
                         <button type="button" class="alert-chip__dismiss" @click="dismissAlert(alert)" :aria-label="'Dispensar: ' + alert.mentorado_nome">×</button>
@@ -1767,7 +1767,7 @@
                 <div>
                   <div class="alerts-panel__group-label">Médios</div>
                   <div class="alerts-panel__chips">
-                    <template x-for="alert in alertsMedio" :key="(alert.mentorado_id||'')+(alert.alerta_tipo||'')+'m'">
+                    <template x-for="(alert, idx) in alertsMedio" :key="(alert.mentorado_id||'')+(alert.alerta_tipo||'')+'m_'+idx">
                       <div class="alert-chip alert-chip--medio">
                         <span x-text="alert.mentorado_nome + ' · ' + alert.descricao"></span>
                         <button type="button" class="alert-chip__dismiss" @click="dismissAlert(alert)" :aria-label="'Dispensar: ' + alert.mentorado_nome">×</button>
@@ -5593,16 +5593,7 @@
                         <polygon points="0 0, 6 2, 0 4" fill="#ef4444"/>
                       </marker>
                     </defs>
-                    <template x-for="(line, li) in ganttDependencyLines" :key="li">
-                      <path :d="line ? ('M ' + (line.fromXPct * 10) + ' ' + line.fromY + ' C ' + (line.fromXPct * 10 + (line.toXPct - line.fromXPct) * 5) + ' ' + line.fromY + ', ' + (line.fromXPct * 10 + (line.toXPct - line.fromXPct) * 5) + ' ' + line.toY + ', ' + (line.toXPct * 10) + ' ' + line.toY) : ''"
-                        fill="none"
-                        :stroke="line?.isBlocking ? '#ef4444' : '#8b5cf6'"
-                        :stroke-width="line?.isBlocking ? 2 : 1.5"
-                        :stroke-dasharray="line?.isBlocking ? '' : '6 3'"
-                        :marker-end="line?.isBlocking ? 'url(#arrow-blocking)' : 'url(#arrow-normal)'"
-                        opacity="0.7"
-                        vector-effect="non-scaling-stroke"/>
-                    </template>
+                    <g x-html="ganttDependencyLines.map(line => `<path d='M ${line.fromXPct * 10} ${line.fromY} C ${line.fromXPct * 10 + (line.toXPct - line.fromXPct) * 5} ${line.fromY}, ${line.fromXPct * 10 + (line.toXPct - line.fromXPct) * 5} ${line.toY}, ${line.toXPct * 10} ${line.toY}' fill='none' stroke='${line.isBlocking ? '#ef4444' : '#8b5cf6'}' stroke-width='${line.isBlocking ? 2 : 1.5}' stroke-dasharray='${line.isBlocking ? '' : '6 3'}' marker-end='url(#${line.isBlocking ? 'arrow-blocking' : 'arrow-normal'})' opacity='0.7' vector-effect='non-scaling-stroke'/>`).join('')"></g>
                   </svg>
                   <div class="empty-state" x-show="!ganttTasks.length" style="padding:40px"><p>Nenhuma tarefa com datas para exibir no Gantt.</p></div>
                 </div>
@@ -13433,7 +13424,7 @@
   <script src="12-APP-data.js?v=73"></script>
   <script src="13-APP-photos.js?v=73"></script>
   <script src="19-APP-welcome-flow.js?v=20260314b"></script>
-  <script src="11-APP-app.js?v=277"></script>
+  <script src="11-APP-app.js?v=278"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
   <!-- Operon Editor (BlockNote) -->
   <link rel="stylesheet" href="operon-editor.css?v=1">
