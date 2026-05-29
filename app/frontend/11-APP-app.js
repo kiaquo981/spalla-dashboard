@@ -2359,6 +2359,7 @@ function operon() {
         }
         this.waPhotos = pics;
         this.photoTick++;
+        this._menteeByKey = null;
       } catch (e) {
         console.warn('[Spalla] Could not load WA profile pics:', e.message);
       }
@@ -14645,6 +14646,30 @@ this._buildNotifications(); // F2.5 — refresh notification bell after tasks lo
 
       const isHandle = !handleOrName.includes(' ');
       const clean = handleOrName.replace('@','').trim().toLowerCase();
+
+      // PRIORITY 0: Supabase Storage permanente (populado pelo CRON Apify n8n)
+      // Cruza handle/nome → mentee.id → seguidoresByMenteeId[id].photo_storage_url
+      // Cache em this._menteeByKey pra evitar O(n) lookup repetido por render
+      if (this.data?.mentees && this.data?.seguidoresByMenteeId) {
+        if (!this._menteeByKey) this._menteeByKey = {};
+        if (this._menteeByKey[clean] === undefined) {
+          const mentee = this.data.mentees.find(m => {
+            if (!m) return false;
+            if (m.instagram) {
+              const mh = m.instagram.replace('@','').trim().toLowerCase();
+              if (mh === clean) return true;
+            }
+            if (m.nome && m.nome.toLowerCase().trim() === clean) return true;
+            return false;
+          });
+          this._menteeByKey[clean] = mentee || null;
+        }
+        const mentee = this._menteeByKey[clean];
+        if (mentee && mentee.id != null) {
+          const row = this.data.seguidoresByMenteeId[mentee.id];
+          if (row && row.photo_storage_url) return row.photo_storage_url;
+        }
+      }
 
       // First: try embedded data URLs (PHOTO_DATA_URLS — base64, never expire)
       if (typeof PHOTO_DATA_URLS !== 'undefined' && PHOTO_DATA_URLS[clean]) {
