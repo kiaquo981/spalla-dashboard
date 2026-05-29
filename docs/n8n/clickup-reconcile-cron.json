@@ -1,0 +1,48 @@
+{
+  "name": "Spalla — ClickUp Reconcile (15min)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "minutes", "minutesInterval": 15 }
+          ]
+        }
+      },
+      "id": "schedule-15min",
+      "name": "Schedule 15min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://web-production-2cde5.up.railway.app/api/cron/clickup-reconcile",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Cron-Secret", "value": "REPLACE_WITH_CRON_SECRET" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"full\": false }",
+        "options": { "timeout": 120000 }
+      },
+      "id": "http-reconcile",
+      "name": "POST /api/cron/clickup-reconcile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 300]
+    }
+  ],
+  "connections": {
+    "Schedule 15min": {
+      "main": [[{ "node": "POST /api/cron/clickup-reconcile", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "_comment": "Import no n8n. Troque REPLACE_WITH_CRON_SECRET pelo valor da env CRON_SECRET do backend. Ative o workflow. Para o full reconcile semanal (ignora watermark), duplique com Schedule cron '0 3 * * 0' e jsonBody {\"full\": true}."
+}

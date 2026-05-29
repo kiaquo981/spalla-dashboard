@@ -158,11 +158,34 @@ class ClickUpClient:
             params['date_updated_gt'] = date_updated_gt
         return self._get(f"/list/{list_id}/task", params).get('tasks', [])
 
-    def get_task(self, task_id, include_subtasks=True):
+    def get_task(self, task_id, include_subtasks=True, include_attachments=False):
+        """GET a single task.
+
+        `include_attachments=True` makes ClickUp return the `attachments[]` array
+        — the BULK list endpoint (`/list/{id}/task`) does NOT include attachments,
+        so the webhook path (E1) MUST use this to mirror anexos. Reconcile/bootstrap
+        use the bulk endpoint and therefore never populate attachments.
+        """
         return self._get(
             f"/task/{task_id}",
-            {'include_subtasks': str(include_subtasks).lower()},
+            {
+                'include_subtasks': str(include_subtasks).lower(),
+                'include_attachments': str(include_attachments).lower(),
+            },
         )
+
+    def get_list(self, list_id):
+        """GET a single list (returns space + folder context). Used by E1 webhook
+        list* events to resolve space_id/folder_id before upsert."""
+        return self._get(f"/list/{list_id}")
+
+    def get_folder(self, folder_id):
+        """GET a single folder (returns space context). Used by E1 webhook folder* events."""
+        return self._get(f"/folder/{folder_id}")
+
+    def get_space(self, space_id):
+        """GET a single space. Used by E1 webhook space* events."""
+        return self._get(f"/space/{space_id}")
 
     def list_comments(self, task_id):
         return self._get(f"/task/{task_id}/comment").get('comments', [])
