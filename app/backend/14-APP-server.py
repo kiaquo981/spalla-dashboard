@@ -3239,7 +3239,11 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         endpoint = f"{PUBLIC_BASE_URL}/api/clickup/webhook"
-        secret = _secrets.token_urlsafe(32)
+        # Prefer the secret already in env: lets the operator set CLICKUP_WEBHOOK_SECRET
+        # and register in a SINGLE deploy (webhook validates immediately, no second
+        # redeploy). Falls back to generating one if env is empty.
+        use_env_secret = bool(CLICKUP_WEBHOOK_SECRET)
+        secret = CLICKUP_WEBHOOK_SECRET or _secrets.token_urlsafe(32)
         try:
             # Clean up stale webhooks pointing at us.
             removed = []
@@ -3265,8 +3269,14 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
                 'webhook_id': new_id,
                 'endpoint': endpoint,
                 'removed_old': removed,
-                'secret': secret,
-                'action_required': 'set CLICKUP_WEBHOOK_SECRET to this secret in env and redeploy',
+                'secret_source': 'env' if use_env_secret else 'generated',
+                # Only echo the secret when WE generated it (operator still needs it).
+                'secret': None if use_env_secret else secret,
+                'action_required': (
+                    'CLICKUP_WEBHOOK_SECRET já configurado — webhook valida imediatamente'
+                    if use_env_secret else
+                    'set CLICKUP_WEBHOOK_SECRET to this secret in env and redeploy'
+                ),
             })
         except Exception as e:
             self._send_json({'error': f'register-webhook failed: {e}'}, 500)
