@@ -278,6 +278,7 @@ function operon() {
       dossieGenType: 'oferta',
       // Context Hub
       ctxTipo: 'texto', ctxTitulo: '', ctxConteudo: '', ctxArquivo: null, ctxFase: 'onboarding', ctxSaving: false,
+      descarregoModal: { open: false, tipo: 'texto', texto: '' },
       ctxLinkUrl: '',
       ctxFilter: { tipo: 'all', fase: 'all' },
       ctxExpanded: {},
