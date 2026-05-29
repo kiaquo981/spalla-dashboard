@@ -1467,6 +1467,48 @@ function operon() {
       await this.loadMenteeDetail(id);
       this.ui.activeDetailTab = 'financeiro';
       await this.loadFinDetailLogs();
+      await this.loadFinCobrancas(id);
+    },
+
+    // Busca cobranças (financeiro.cobrancas via vw_god_cobrancas) + resumo
+    async loadFinCobrancas(id) {
+      try {
+        if (!sb || !id) return;
+        const { data, error } = await sb.from('vw_god_cobrancas')
+          .select('*').eq('mentorado_id', id)
+          .order('mes_referencia', { ascending: false });
+        if (error) throw error;
+        const cobs = data || [];
+        const pagas = cobs.filter(c => c.status === 'pago');
+        const totalPago = pagas.reduce((s, c) => s + (parseFloat(c.valor) || 0), 0);
+        if (!this.data.detail) this.data.detail = {};
+        this.data.detail.cobrancas = cobs;
+        this.data.detail.finResumo = {
+          total_pago: totalPago,
+          qtd_pagas: pagas.length,
+          qtd_total: cobs.length,
+          ultimo_mes_pago: pagas[0]?.mes_referencia || null,
+          em_aberto: cobs.filter(c => c.status !== 'pago' && c.status !== 'cancelado').length,
+        };
+      } catch (e) {
+        console.error('[Spalla] loadFinCobrancas error:', e);
+        if (this.data.detail) { this.data.detail.cobrancas = []; this.data.detail.finResumo = null; }
+      }
+    },
+
+    // "2026-04" -> "Abr/2026"
+    mesRefLabel(mr) {
+      if (!mr || typeof mr !== 'string' || !mr.includes('-')) return mr || '—';
+      const meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+      const [y, m] = mr.split('-');
+      return `${meses[parseInt(m,10)-1] || m}/${y}`;
+    },
+
+    cobStatusColor(status) {
+      return { pago: '#22c55e', pendente: '#f59e0b', cancelado: '#9ca3af' }[status] || '#9ca3af';
+    },
+    cobStatusLabel(status) {
+      return { pago: 'Pago', pendente: 'Pendente', cancelado: 'Cancelado' }[status] || status || '—';
     },
 
     get myCarteira() {
