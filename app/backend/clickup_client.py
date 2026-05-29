@@ -191,6 +191,16 @@ class ClickUpClient:
     def list_custom_fields(self, list_id):
         return self._get(f"/list/{list_id}/field").get('fields', [])
 
+    def list_custom_items(self, team_id=None):
+        """List custom task types do workspace (/team/{id}/custom_item).
+
+        ClickUp retorna {'custom_items': [{id, name, description, avatar, ...}]}
+        Tier 1 mirror — usado por _phase_custom_items pra popular catálogo.
+        """
+        return self._get(
+            f"/team/{team_id or self.team_id}/custom_item"
+        ).get('custom_items', [])
+
     def list_views(self, parent_type, parent_id):
         """List views attached to a space / folder / list.
 
