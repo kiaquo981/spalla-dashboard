@@ -17,6 +17,11 @@ COPY app/backend/domain/ domain/
 COPY app/backend/clickup_client.py .
 COPY app/backend/clickup_apply.py .
 COPY app/backend/clickup_bootstrap.py .
+# E1 webhook + E3 reconcile (PR #769) — sem esses 3 o handler do webhook faz
+# `from clickup_webhook import ...` e quebra com ModuleNotFoundError (502).
+COPY app/backend/clickup_admin.py .
+COPY app/backend/clickup_webhook.py .
+COPY app/backend/clickup_reconcile.py .
 
 # Copy AI patterns and evaluation scripts
 COPY ai/patterns/ ai/patterns/
