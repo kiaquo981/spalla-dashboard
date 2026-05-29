@@ -2325,12 +2325,15 @@
                   <!-- Status Financeiro -->
                   <div style="padding:10px 12px;background:var(--neutral-50);border-radius:8px;cursor:pointer" @click="openStatusEditModal(data.detail?.profile?.id)" title="Click pra atualizar">
                     <div style="font-size:11px;font-weight:600;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">Financeiro</div>
-                    <div style="font-size:14px;font-weight:600" :style="{ color: ({em_dia:'#0284c7',quitado:'#16a34a',pago:'#16a34a',atrasado:'#dc2626',sem_contrato:'#a16207'}[data.detail?.profile?.status_financeiro] || 'var(--neutral-700)') }" x-text="({em_dia:'Em dia',quitado:'Quitado',pago:'Pago',atrasado:'Atrasado',sem_contrato:'Sem contrato'}[data.detail?.profile?.status_financeiro] || '—')"></div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span class="badge" :style="`background:${finStatusColor(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)};color:#fff`" x-text="finStatusLabel(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)"></span>
+                      <span x-show="data.detail?.finResumo?.total_pago > 0" style="font-size:12px;color:var(--neutral-500)" x-text="formatCurrency(data.detail?.finResumo?.total_pago) + ' pago'"></span>
+                    </div>
                   </div>
                   <!-- Dia pagamento -->
                   <div style="padding:10px 12px;background:var(--neutral-50);border-radius:8px;cursor:pointer" @click="openStatusEditModal(data.detail?.profile?.id)" title="Click pra atualizar">
                     <div style="font-size:11px;font-weight:600;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">Dia pgto</div>
-                    <div style="font-size:14px;font-weight:600;color:var(--neutral-800)" x-text="data.detail?.profile?.dia_pagamento ? 'Dia ' + data.detail?.profile?.dia_pagamento : '—'"></div>
+                    <div style="font-size:14px;font-weight:600;color:var(--neutral-800)" x-text="(data.detail?.finStatus?.dia_pagamento ?? data.detail?.profile?.dia_pagamento) ? 'Dia ' + (data.detail?.finStatus?.dia_pagamento ?? data.detail?.profile?.dia_pagamento) : '—'"></div>
                   </div>
                 </div>
               </div>
