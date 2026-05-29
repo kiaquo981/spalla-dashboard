@@ -395,3 +395,213 @@ def test_phases_ordering_matches_tier1():
     assert PHASES == (
         'members', 'custom_items', 'spaces', 'statuses', 'structure', 'tasks',
     )
+
+
+# ---------------------------------------------------------------------------
+# E0.S11 — Resume + Stuck stamping + Determinismo
+# ---------------------------------------------------------------------------
+
+class MockSupaFnWithPriorState(MockSupaFn):
+    """MockSupaFn que devolve sync_state pre-seeded em GET de scope_id específico.
+
+    Usado pra simular bootstrap resume: GET retorna metadata com counters
+    parciais (lists_processed=N, tasks=M), bootstrap restaura e pula N lists.
+    """
+
+    def __init__(self, prior_job_id: str, prior_metadata: dict):
+        super().__init__()
+        self._prior_job_id = prior_job_id
+        self._prior_metadata = prior_metadata
+
+    def __call__(self, method, path, body=None, **kwargs):
+        if (method == 'GET'
+                and path.startswith('god_clickup_sync_state')
+                and f'scope_id=eq.{self._prior_job_id}' in path
+                and 'probe:' not in path):
+            self.calls.append({
+                'method': method, 'path': path, 'body': body, 'kwargs': kwargs,
+            })
+            return [{'scope': 'bootstrap',
+                     'scope_id': self._prior_job_id,
+                     'metadata': self._prior_metadata}]
+        return super().__call__(method, path, body=body, **kwargs)
+
+
+class MockClickUpManyLists(MockClickUp):
+    """3 listas folderless determinísticas pra testar ordenação e resume."""
+
+    def list_folders(self, space_id, archived=False):
+        return []
+
+    def list_folderless_lists(self, space_id, archived=False):
+        return [
+            {'id': 'list-Z', 'name': 'Z', 'task_count': 1},
+            {'id': 'list-A', 'name': 'A', 'task_count': 1},
+            {'id': 'list-M', 'name': 'M', 'task_count': 1},
+        ]
+
+    def list_lists(self, folder_id, archived=False):
+        return []
+
+
+def test_resume_skips_first_n_lists_from_sync_state(_patch_clickup_apply):
+    """E0.S11: resume=True pula listas já processadas (counters.lists_processed)."""
+    job_id = 'j-resume-1'
+    supa = MockSupaFnWithPriorState(
+        prior_job_id=job_id,
+        prior_metadata={
+            'counters': {
+                'lists_processed': 1,
+                'lists_total': 3,
+                'tasks': 5,
+            },
+            'warnings': [], 'errors': [],
+        },
+    )
+    clickup = MockClickUpManyLists()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id=job_id, _supa_fn=supa, _clickup=clickup,
+        resume=True,
+    )
+    # Sorted by id: list-A (0), list-M (1), list-Z (2). Skip first 1 → process M, Z.
+    processed_task_ids = [c['task_id'] for c in _patch_clickup_apply]
+    assert processed_task_ids == ['task-list-M', 'task-list-Z']
+    # Tasks counter cumulative: 5 (resume) + 2 (M, Z) = 7
+    assert result['counters']['tasks'] == 7
+    assert result['counters']['lists_processed'] == 3
+    assert result['counters']['lists_total'] == 3
+    assert result['outcome'] == 'finished'
+
+
+def test_resume_no_prior_state_starts_from_scratch(_patch_clickup_apply):
+    """resume=True mas job_id sem sync_state → roda full sem skip."""
+    supa = MockSupaFn()  # baseline mock: GET returns []
+    clickup = MockClickUpManyLists()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-resume-empty', _supa_fn=supa, _clickup=clickup,
+        resume=True,
+    )
+    # All 3 lists processed
+    assert len(_patch_clickup_apply) == 3
+    assert result['outcome'] == 'finished'
+
+
+def test_resume_already_complete_no_op(_patch_clickup_apply):
+    """resume=True com lists_processed=total → tasks phase é no-op."""
+    job_id = 'j-resume-complete'
+    supa = MockSupaFnWithPriorState(
+        prior_job_id=job_id,
+        prior_metadata={
+            'counters': {'lists_processed': 3, 'lists_total': 3, 'tasks': 99},
+            'warnings': [], 'errors': [],
+        },
+    )
+    clickup = MockClickUpManyLists()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id=job_id, _supa_fn=supa, _clickup=clickup,
+        resume=True,
+    )
+    assert len(_patch_clickup_apply) == 0
+    assert result['outcome'] == 'finished'
+
+
+def test_all_lists_sorted_by_id_before_tasks_phase(_patch_clickup_apply):
+    """E0.S11: ordem de processamento é determinística (sorted by clickup_list_id)."""
+    supa = MockSupaFn()
+    clickup = MockClickUpManyLists()
+    run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-order', _supa_fn=supa, _clickup=clickup,
+    )
+    # MockClickUpManyLists returns ['list-Z', 'list-A', 'list-M'] (unsorted).
+    # After sort by id: A, M, Z.
+    processed = [c['task_id'] for c in _patch_clickup_apply]
+    assert processed == ['task-list-A', 'task-list-M', 'task-list-Z']
+
+
+class MockClickUpStuckOnSecondList(MockClickUp):
+    """Primeira list OK; segunda tem id corrompido → _phase_tasks raise."""
+
+    def list_folders(self, space_id, archived=False):
+        return []
+
+    def list_folderless_lists(self, space_id, archived=False):
+        # Sort by id puts 'list-A' first; second item is broken (id=None).
+        return [
+            {'id': 'list-A', 'name': 'A', 'task_count': 1},
+            {'id': None, 'name': 'BROKEN', 'task_count': 1},
+        ]
+
+    def list_lists(self, folder_id, archived=False):
+        return []
+
+
+class MockClickUpStuckBeforeAnyList(MockClickUp):
+    """Estrutura com 2 lists OK, mas a PRIMEIRA tem id corrompido (None).
+
+    Após sort: None < 'list-A' (na ordenação por str), str(None['id']) raise
+    ANTES de qualquer list processada. lists_processed fica 0, lists_total=2.
+    Outcome esperado: 'stuck'.
+    """
+
+    def list_folders(self, space_id, archived=False):
+        return []
+
+    def list_folderless_lists(self, space_id, archived=False):
+        # Primeira list quebrada: dict sem chave 'id' (KeyError no str(lst['id']))
+        return [
+            {'name': 'BROKEN', 'task_count': 1},
+            {'id': 'list-A', 'name': 'A', 'task_count': 1},
+        ]
+
+    def list_lists(self, folder_id, archived=False):
+        return []
+
+
+def test_outcome_stuck_when_tasks_phase_aborts_mid_loop(_patch_clickup_apply):
+    """E0.S11: _phase_tasks raise antes de cobrir todas as lists → outcome=stuck."""
+    supa = MockSupaFn()
+    clickup = MockClickUpStuckBeforeAnyList()
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-stuck', _supa_fn=supa, _clickup=clickup,
+    )
+    counters = result['counters']
+    assert counters['lists_total'] == 2
+    assert counters['lists_processed'] < counters['lists_total']
+    assert result['outcome'] == 'stuck'
+
+
+def test_outcome_finished_when_all_lists_processed_even_with_errors(_patch_clickup_apply, monkeypatch):
+    """Errors em apply_task_snapshot (per-task) NÃO viram stuck — lp=lt → finished_with_errors."""
+    import clickup_apply  # type: ignore
+
+    def raising_apply(t, *, source, dry_run, _supa_fn, _clickup_fn=None):
+        raise RuntimeError('forced per-task failure')
+
+    monkeypatch.setattr(clickup_apply, 'apply_task_snapshot', raising_apply)
+    supa = MockSupaFn()
+    clickup = MockClickUp()  # 1 folderless + 1 in-folder = 2 lists
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-task-errs', _supa_fn=supa, _clickup=clickup,
+    )
+    # Per-task errors are caught (warning logged), lists still complete
+    assert result['counters']['lists_processed'] == result['counters']['lists_total']
+    assert result['outcome'] in ('finished', 'finished_with_errors')
+    assert result['outcome'] != 'stuck'
+
+
+def test_resume_param_default_false_preserves_existing_callsites(_patch_clickup_apply):
+    """resume é kwarg opcional (default False) → chamadas existentes não quebram."""
+    supa = MockSupaFn()
+    clickup = MockClickUp()
+    # Chamada sem resume= explicitamente — assinatura backward-compat
+    result = run_bootstrap(
+        team_id='t', dry_run=False, scope='full',
+        job_id='j-default', _supa_fn=supa, _clickup=clickup,
+    )
+    assert result['outcome'] == 'finished'

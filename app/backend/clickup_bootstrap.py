@@ -492,13 +492,19 @@ def run_bootstrap(
     job_id: str,
     _supa_fn: Callable,
     _clickup: Optional[Any] = None,
+    resume: bool = False,
 ) -> dict:
     """Full Tier 1 bootstrap.
 
     scope='structure_only' → para após `structure` (não baixa tasks).
     scope='full' → tudo até `tasks`.
 
-    Returns counters + outcome.
+    resume=True → lê sync_state existente pra esse job_id, restaura counters
+    (lists_processed, tasks) e pula as primeiras N lists em `_phase_tasks`.
+    Usado pra retomar bootstrap orfão (Railway cycling / SIGTERM mid-loop) —
+    E0.S11.
+
+    Returns counters + outcome ∈ {finished, finished_with_errors, error, stuck}.
     """
     if scope not in _VALID_SCOPES:
         raise ValueError(f"scope must be one of {_VALID_SCOPES}, got {scope!r}")
@@ -507,9 +513,44 @@ def run_bootstrap(
     metadata_errors: list = []
     metadata_warnings: list = []
 
+    # E0.S11 — resume: pré-carrega counters do sync_state pra esse job_id.
+    if resume and not dry_run:
+        try:
+            prior = _supa_fn(
+                'GET',
+                f"god_clickup_sync_state?scope=eq.bootstrap&scope_id=eq.{job_id}&select=metadata",
+            )
+            rows = prior if isinstance(prior, list) else (
+                prior.json() if hasattr(prior, 'json') else []
+            )
+            if rows:
+                prior_meta = rows[0].get('metadata') or {}
+                prior_counters = prior_meta.get('counters') or {}
+                if isinstance(prior_counters, dict):
+                    counters.update(prior_counters)
+                prior_warnings = prior_meta.get('warnings') or []
+                prior_errors = prior_meta.get('errors') or []
+                if isinstance(prior_warnings, list):
+                    metadata_warnings.extend(prior_warnings)
+                if isinstance(prior_errors, list):
+                    metadata_errors.extend(prior_errors)
+                log.info('resume: restored counters=%s from job_id=%s',
+                         counters, job_id)
+                metadata_warnings.append({
+                    'kind': 'resume',
+                    'msg': f"retomando job_id={job_id} de lists_processed="
+                           f"{counters.get('lists_processed', 0)}",
+                    'ts': _now_iso(),
+                })
+            else:
+                log.warning('resume requested but no prior sync_state found for '
+                            'job_id=%s — starting from scratch', job_id)
+        except Exception as e:  # noqa: BLE001
+            log.warning('resume failed to load prior sync_state (ignored): %s', e)
+
     _upsert_sync_state(
         job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
-        current_phase='starting', counters=counters,
+        current_phase=('resuming' if resume else 'starting'), counters=counters,
         outcome='running',
         warnings_list=metadata_warnings,
         errors_list=metadata_errors,
@@ -696,12 +737,29 @@ def run_bootstrap(
         except Exception as ie:  # noqa: BLE001
             raise RuntimeError(f"clickup_apply unavailable: {ie}")
 
-        t_count = 0
-        lists_done = 0
+        # E0.S11 — ordem determinística por clickup_list_id pra resume safe.
+        # Sem isso, ordem do `all_lists` depende de ClickUp paginar spaces/folders
+        # na mesma sequência entre invocações (frágil).
+        all_lists.sort(key=lambda tup: str(tup[0].get('id', '')))
+
+        t_count = int(counters.get('tasks', 0) or 0)
+        lists_done = int(counters.get('lists_processed', 0) or 0)
         total_lists = len(all_lists)
+        # Set baseline counters BEFORE loop, so stuck detection works even if
+        # _phase_tasks raises before any list completes (E0.S11).
+        counters['tasks'] = t_count
+        counters['lists_processed'] = lists_done
+        counters['lists_total'] = total_lists
+        skip_n = lists_done if (resume and lists_done > 0) else 0
+        if skip_n >= total_lists and total_lists > 0:
+            log.info('resume: lists_processed=%s already covers total=%s — '
+                     'tasks phase no-op', skip_n, total_lists)
+            return t_count
+        if skip_n > 0:
+            log.info('resume: skipping first %s/%s lists', skip_n, total_lists)
         _clickup_lambda = lambda: clickup  # noqa: E731
 
-        for lst, _sid, _fid in all_lists:
+        for lst, _sid, _fid in all_lists[skip_n:]:
             lid = str(lst['id'])
             page = 0
             while True:
@@ -758,7 +816,18 @@ def run_bootstrap(
     # =================================================================
     # FINAL — outcome resolution
     # =================================================================
-    outcome = 'finished' if counters.get('errors', 0) == 0 else 'finished_with_errors'
+    # E0.S11 — stuck: phase tasks terminou mas não cobriu todas as lists.
+    # Sinal pra E3 reconcile cron + dashboard saberem que o job morreu
+    # mid-loop (Railway cycle/SIGTERM). Não é 'finished'.
+    lp = int(counters.get('lists_processed', 0) or 0)
+    lt = int(counters.get('lists_total', 0) or 0)
+    tasks_phase_incomplete = lt > 0 and lp < lt
+    if tasks_phase_incomplete:
+        outcome = 'stuck'
+    elif counters.get('errors', 0) == 0:
+        outcome = 'finished'
+    else:
+        outcome = 'finished_with_errors'
     _upsert_sync_state(
         job_id=job_id, team_id=team_id, dry_run=dry_run, scope=scope,
         current_phase='finished', counters=counters,

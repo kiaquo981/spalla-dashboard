@@ -3092,7 +3092,63 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({'error': 'CLICKUP_TEAM_ID not configured'}, 500)
             return
 
-        job_id = str(uuid.uuid4())
+        # E0.S11 — resume_job_id: retomar bootstrap orfão pelo job_id antigo.
+        resume_job_id = qs.get('resume_job_id', [None])[0]
+        force_new = (qs.get('force_new', ['false'])[0] or 'false').lower() == 'true'
+
+        # E0.S11 — anti-double-dispatch: barra novo dispatch se já existe job
+        # outcome=running com last_run_at recente (< 5min). force_new=true ignora.
+        if not force_new and not dry_run:
+            try:
+                recent = supabase_request(
+                    'GET',
+                    "god_clickup_sync_state?scope=eq.bootstrap"
+                    "&order=last_run_at.desc&limit=20&select=scope_id,last_run_at,metadata",
+                )
+                rows = recent if isinstance(recent, list) else (
+                    recent.json() if hasattr(recent, 'json') else []
+                )
+                now_dt = datetime.now(timezone.utc)
+                for row in rows:
+                    sid = row.get('scope_id') or ''
+                    if not sid or sid.startswith('probe:'):
+                        continue
+                    if resume_job_id and sid == resume_job_id:
+                        continue
+                    meta = row.get('metadata') or {}
+                    if meta.get('outcome') != 'running':
+                        continue
+                    last_at = row.get('last_run_at')
+                    if not last_at:
+                        continue
+                    try:
+                        last_dt = datetime.fromisoformat(
+                            last_at.replace('Z', '+00:00')
+                        )
+                    except Exception:
+                        continue
+                    age_s = (now_dt - last_dt).total_seconds()
+                    if age_s < 300:
+                        self._send_json({
+                            'error': 'bootstrap already running',
+                            'active_job_id': sid,
+                            'last_run_at': last_at,
+                            'age_seconds': int(age_s),
+                            'hint': 'use ?force_new=true para sobrepor, ou '
+                                    '?resume_job_id=<id> pra retomar quando expirar',
+                        }, 409)
+                        return
+            except Exception as e:  # noqa: BLE001
+                # Anti-double é defesa, não bloqueador: se a query falha, deixa
+                # o dispatch seguir (perde a barreira, mas não trava o admin).
+                pass
+
+        if resume_job_id:
+            job_id = resume_job_id
+            resume = True
+        else:
+            job_id = str(uuid.uuid4())
+            resume = False
         started_at = datetime.now(timezone.utc).isoformat()
         # Heuristic durations — story §Performance esperada (1h30-2h full)
         if dry_run:
@@ -3107,7 +3163,8 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         self._send_json(
             {'job_id': job_id,
              'started_at': started_at,
-             'estimated_duration_min': estimated_min},
+             'estimated_duration_min': estimated_min,
+             'resume': resume},
             status=202,
         )
 
@@ -3117,6 +3174,7 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         t = threading.Thread(
             target=run_bootstrap,
             args=(team_id, dry_run, scope, job_id, supabase_request),
+            kwargs={'resume': resume},
             daemon=False,
             name=f'bootstrap-{job_id[:8]}',
         )
