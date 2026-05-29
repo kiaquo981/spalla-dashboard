@@ -669,6 +669,173 @@ def apply_views(
 
 
 # ---------------------------------------------------------------------------
+# Tier 3 — Dependencies (inline em task.dependencies[])
+# ---------------------------------------------------------------------------
+
+def _sync_dependencies(
+    clickup_task_id: str,
+    payload_deps: list,
+    *,
+    supa_fn: Callable,
+    dry_run: bool,
+) -> int:
+    """Sync inline task.dependencies[] → god_clickup_task_dependencies.
+
+    Strategy: DELETE+INSERT por task (estado completo do payload).
+    """
+    if dry_run:
+        return len(payload_deps or [])
+
+    try:
+        supa_fn(
+            'DELETE',
+            f"god_clickup_task_dependencies?clickup_task_id=eq.{clickup_task_id}",
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning('delete task_dependencies(task=%s) failed (ignored): %s',
+                    clickup_task_id, e)
+        return 0
+
+    count = 0
+    for d in (payload_deps or []):
+        if not isinstance(d, dict):
+            continue
+        depends_on = d.get('depends_on')
+        # Tipo CheckConstraint: aceita só 0 ou 1
+        dep_type = _to_int(d.get('type'))
+        if not depends_on or dep_type not in (0, 1):
+            continue
+        row = {
+            'clickup_task_id': clickup_task_id,
+            'depends_on_task_id': str(depends_on),
+            'dependency_type': dep_type,
+            'user_id': str(d.get('userid')) if d.get('userid') else None,
+            'workspace_id': str(d.get('workspace_id')) if d.get('workspace_id') else None,
+            'date_created_ms': _to_int_ms(d.get('date_created')),
+            'raw': d,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                supa_fn,
+                'god_clickup_task_dependencies?on_conflict=clickup_task_id,depends_on_task_id,dependency_type',
+                row,
+            )
+            count += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning('insert task_dependency(task=%s, on=%s, type=%s) failed: %s',
+                        clickup_task_id, depends_on, dep_type, e)
+    return count
+
+
+# ---------------------------------------------------------------------------
+# Tier 3 — Linked tasks (inline em task.linked_tasks[])
+# ---------------------------------------------------------------------------
+
+def _sync_linked_tasks(
+    clickup_task_id: str,
+    payload_links: list,
+    *,
+    supa_fn: Callable,
+    dry_run: bool,
+) -> int:
+    """Sync inline task.linked_tasks[] → god_clickup_task_linked_tasks.
+
+    ClickUp manda `task_id` no item como o OUTRO lado do link (não o self).
+    Mapeamos pra `linked_to_task_id` pra evitar confusão.
+    """
+    if dry_run:
+        return len(payload_links or [])
+
+    try:
+        supa_fn(
+            'DELETE',
+            f"god_clickup_task_linked_tasks?clickup_task_id=eq.{clickup_task_id}",
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning('delete task_linked_tasks(task=%s) failed (ignored): %s',
+                    clickup_task_id, e)
+        return 0
+
+    count = 0
+    for link in (payload_links or []):
+        if not isinstance(link, dict):
+            continue
+        other = link.get('task_id')
+        if not other:
+            continue
+        row = {
+            'clickup_task_id': clickup_task_id,
+            'linked_to_task_id': str(other),
+            'link_id': str(link.get('link_id')) if link.get('link_id') else None,
+            'user_id': str(link.get('userid')) if link.get('userid') else None,
+            'workspace_id': str(link.get('workspace_id')) if link.get('workspace_id') else None,
+            'date_created_ms': _to_int_ms(link.get('date_created')),
+            'raw': link,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                supa_fn,
+                'god_clickup_task_linked_tasks?on_conflict=clickup_task_id,linked_to_task_id',
+                row,
+            )
+            count += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning('insert task_linked(task=%s, to=%s) failed: %s',
+                        clickup_task_id, other, e)
+    return count
+
+
+# ---------------------------------------------------------------------------
+# Tier 3 — Sharing (single row per task, object em task.sharing)
+# ---------------------------------------------------------------------------
+
+def _sync_sharing(
+    clickup_task_id: str,
+    payload_sharing: Any,
+    *,
+    supa_fn: Callable,
+    dry_run: bool,
+) -> int:
+    """Sync task.sharing (object) → god_clickup_task_sharing (1 row per task).
+
+    Se `payload_sharing` for None/missing, NÃO escreve nem deleta — preserva
+    estado anterior. Pra "limpar" sharing, ClickUp manda explicitamente
+    `{public: false, ...}` no payload (que sobrescreve via UPSERT).
+    """
+    if dry_run:
+        return 1 if isinstance(payload_sharing, dict) else 0
+    if not isinstance(payload_sharing, dict):
+        return 0
+
+    public_fields = payload_sharing.get('public_fields')
+    row = {
+        'clickup_task_id': clickup_task_id,
+        'public': payload_sharing.get('public'),
+        'public_share_expires_on_ms': _to_int_ms(
+            payload_sharing.get('public_share_expires_on')
+        ),
+        'public_fields': public_fields if isinstance(public_fields, list) else None,
+        'token': payload_sharing.get('token'),
+        'seo_optimized': payload_sharing.get('seo_optimized'),
+        'raw': payload_sharing,
+        'mirrored_at': _now_iso(),
+    }
+    try:
+        _supa_upsert(
+            supa_fn,
+            'god_clickup_task_sharing?on_conflict=clickup_task_id',
+            row,
+        )
+        return 1
+    except Exception as e:  # noqa: BLE001
+        log.warning('upsert task_sharing(task=%s) failed: %s',
+                    clickup_task_id, e)
+        return 0
+
+
+# ---------------------------------------------------------------------------
 # apply_task_snapshot — heart do mirror
 # ---------------------------------------------------------------------------
 
@@ -709,7 +876,8 @@ def apply_task_snapshot(
     clickup_task_id = str(t['id'])
     counters: dict = {'tasks': 0, 'assignees': 0, 'watchers': 0,
                       'group_assignees': 0, 'tags': 0,
-                      'attachments': 0, 'checklists': 0, 'checklist_items': 0}
+                      'attachments': 0, 'checklists': 0, 'checklist_items': 0,
+                      'dependencies': 0, 'linked_tasks': 0, 'sharing_synced': 0}
 
     # 1. UPSERT task row
     row = _build_task_row(t, increment_webhook=(source in _WEBHOOK_VERSION_SOURCES))
@@ -758,7 +926,31 @@ def apply_task_snapshot(
     counters['checklists'] = cl_counts.get('checklists', 0)
     counters['checklist_items'] = cl_counts.get('checklist_items', 0)
 
-    # 6. Activity log (idempotente via event_id; bootstrap não polui muito)
+    # 6. Tier 3 — Sync dependencies (inline em task.dependencies[])
+    counters['dependencies'] = _sync_dependencies(
+        clickup_task_id,
+        t.get('dependencies') or [],
+        supa_fn=_supa_fn,
+        dry_run=dry_run,
+    )
+
+    # 7. Tier 3 — Sync linked_tasks (inline em task.linked_tasks[])
+    counters['linked_tasks'] = _sync_linked_tasks(
+        clickup_task_id,
+        t.get('linked_tasks') or [],
+        supa_fn=_supa_fn,
+        dry_run=dry_run,
+    )
+
+    # 8. Tier 3 — Sync sharing (single row em task.sharing)
+    counters['sharing_synced'] = _sync_sharing(
+        clickup_task_id,
+        t.get('sharing'),
+        supa_fn=_supa_fn,
+        dry_run=dry_run,
+    )
+
+    # 9. Activity log (idempotente via event_id; bootstrap não polui muito)
     if not dry_run:
         try:
             event_id = f"apply:{source}:{clickup_task_id}:{int(time.monotonic_ns())}"

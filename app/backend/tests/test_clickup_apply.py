@@ -453,3 +453,134 @@ def test_apply_views_invalid_parent_raises():
     supa = MockSupa()
     with pytest.raises(ValueError):
         apply_views([], parent_type='bogus', parent_id='x', _supa_fn=supa)
+
+
+# ---------------------------------------------------------------------------
+# Tier 3 — dependencies inline em task.dependencies[]
+# ---------------------------------------------------------------------------
+
+def test_apply_task_with_dependencies_writes_to_god_clickup_task_dependencies():
+    supa = MockSupa()
+    t = _sample_task()
+    t['dependencies'] = [
+        {'task_id': 'task-1', 'depends_on': 'task-X', 'type': 0,
+         'userid': 42, 'workspace_id': 'wks-1',
+         'date_created': '1700000000000'},
+        {'task_id': 'task-1', 'depends_on': 'task-Y', 'type': 1,
+         'userid': 7, 'workspace_id': 'wks-1',
+         'date_created': '1700000001000'},
+    ]
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['dependencies'] == 2
+    writes = supa.writes_to('god_clickup_task_dependencies')
+    assert len(writes) == 2
+    bodies = {(w['body']['depends_on_task_id'], w['body']['dependency_type'])
+              for w in writes}
+    assert ('task-X', 0) in bodies
+    assert ('task-Y', 1) in bodies
+    body0 = writes[0]['body']
+    assert body0['clickup_task_id'] == 'task-1'
+    assert body0['user_id'] == '42'
+    assert body0['workspace_id'] == 'wks-1'
+    assert body0['date_created_ms'] == 1700000000000
+    # DELETE precedeu o INSERT (idempotência)
+    assert len(supa.deletes_to('god_clickup_task_dependencies')) == 1
+
+
+def test_apply_task_dependencies_invalid_type_skipped():
+    """Dependencies com type != 0|1 (check constraint) são puladas."""
+    supa = MockSupa()
+    t = _sample_task()
+    t['dependencies'] = [
+        {'task_id': 'task-1', 'depends_on': 'task-X', 'type': 0},
+        {'task_id': 'task-1', 'depends_on': 'task-Y', 'type': 99},  # invalid
+        {'task_id': 'task-1', 'depends_on': None, 'type': 0},  # missing depends_on
+    ]
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['dependencies'] == 1
+    assert len(supa.writes_to('god_clickup_task_dependencies')) == 1
+
+
+def test_apply_task_no_dependencies_only_delete():
+    """Task sem dependencies: ainda faz DELETE (limpa estado anterior)."""
+    supa = MockSupa()
+    t = _sample_task()
+    apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert len(supa.writes_to('god_clickup_task_dependencies')) == 0
+    assert len(supa.deletes_to('god_clickup_task_dependencies')) == 1
+
+
+# ---------------------------------------------------------------------------
+# Tier 3 — linked_tasks inline em task.linked_tasks[]
+# ---------------------------------------------------------------------------
+
+def test_apply_task_with_linked_tasks_writes_correct_schema():
+    supa = MockSupa()
+    t = _sample_task()
+    t['linked_tasks'] = [
+        {'task_id': 'task-B', 'link_id': 'link-1',
+         'userid': 42, 'workspace_id': 'wks-1',
+         'date_created': '1700000000000'},
+        {'task_id': 'task-C', 'link_id': 'link-2',
+         'userid': 7, 'date_created': '1700000001000'},
+    ]
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['linked_tasks'] == 2
+    writes = supa.writes_to('god_clickup_task_linked_tasks')
+    bodies = {w['body']['linked_to_task_id']: w['body'] for w in writes}
+    assert bodies['task-B']['link_id'] == 'link-1'
+    assert bodies['task-B']['clickup_task_id'] == 'task-1'
+    assert bodies['task-B']['user_id'] == '42'
+    assert bodies['task-B']['workspace_id'] == 'wks-1'
+    assert bodies['task-C']['workspace_id'] is None
+    assert len(supa.deletes_to('god_clickup_task_linked_tasks')) == 1
+
+
+# ---------------------------------------------------------------------------
+# Tier 3 — sharing single-row em task.sharing
+# ---------------------------------------------------------------------------
+
+def test_apply_task_with_sharing_writes_to_god_clickup_task_sharing():
+    supa = MockSupa()
+    t = _sample_task()
+    t['sharing'] = {
+        'public': True,
+        'public_share_expires_on': '1800000000000',
+        'public_fields': ['name', 'status', 'assignees'],
+        'token': 'abc-secret-token',
+        'seo_optimized': False,
+    }
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['sharing_synced'] == 1
+    writes = supa.writes_to('god_clickup_task_sharing')
+    assert len(writes) == 1
+    body = writes[0]['body']
+    assert body['clickup_task_id'] == 'task-1'
+    assert body['public'] is True
+    assert body['public_share_expires_on_ms'] == 1800000000000
+    assert body['public_fields'] == ['name', 'status', 'assignees']
+    assert body['token'] == 'abc-secret-token'
+    assert body['seo_optimized'] is False
+
+
+def test_apply_task_no_sharing_skips_write():
+    """Task sem sharing field: NÃO escreve (preserva estado anterior)."""
+    supa = MockSupa()
+    t = _sample_task()
+    t['sharing'] = None  # already None in _sample_task, mas explicit
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['sharing_synced'] == 0
+    assert len(supa.writes_to('god_clickup_task_sharing')) == 0
+
+
+def test_apply_task_sharing_partial_object_works():
+    """Sharing pode vir com só alguns campos (ClickUp manda só o que mudou)."""
+    supa = MockSupa()
+    t = _sample_task()
+    t['sharing'] = {'public': False}  # only one field
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['sharing_synced'] == 1
+    body = supa.writes_to('god_clickup_task_sharing')[0]['body']
+    assert body['public'] is False
+    assert body['public_share_expires_on_ms'] is None
+    assert body['token'] is None
