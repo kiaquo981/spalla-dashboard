@@ -928,6 +928,8 @@ function operon() {
         list = list.filter(m => m.status_financeiro === 'em_dia');
       } else if (this.ui.filters.financeiro === 'quitado') {
         list = list.filter(m => m.status_financeiro === 'quitado');
+      } else if (this.ui.filters.financeiro === 'cancelado') {
+        list = list.filter(m => m.status_financeiro === 'cancelado');
       }
       if (this.ui.filters.carteira) {
         list = list.filter(m => m.consultor_responsavel === this.ui.filters.carteira);
@@ -1336,12 +1338,12 @@ function operon() {
     },
 
     finStatusLabel(status) {
-      const map = { em_dia: 'Em Dia', atrasado: 'Inadimplente', quitado: 'Quitado', sem_contrato: 'Sem Contrato' };
+      const map = { em_dia: 'Em Dia', atrasado: 'Inadimplente', quitado: 'Quitado', sem_contrato: 'Sem Contrato', cancelado: 'Cancelado' };
       return map[status] || status || '—';
     },
 
     finStatusColor(status) {
-      const map = { em_dia: '#22c55e', atrasado: '#ef4444', quitado: '#3b82f6', sem_contrato: '#f59e0b' };
+      const map = { em_dia: '#22c55e', atrasado: '#ef4444', quitado: '#3b82f6', sem_contrato: '#f59e0b', cancelado: '#6b7280' };
       return map[status] || '#9ca3af';
     },
 
@@ -1470,19 +1472,33 @@ function operon() {
       await this.loadFinCobrancas(id);
     },
 
-    // Busca cobranças (financeiro.cobrancas via vw_god_cobrancas) + resumo
+    // Busca cobranças (vw_god_cobrancas) + status consolidado (vw_god_financeiro) + resumo
     async loadFinCobrancas(id) {
       try {
         if (!sb || !id) return;
-        const { data, error } = await sb.from('vw_god_cobrancas')
-          .select('*').eq('mentorado_id', id)
-          .order('mes_referencia', { ascending: false });
-        if (error) throw error;
-        const cobs = data || [];
+        const [cobRes, finRes] = await Promise.all([
+          sb.from('vw_god_cobrancas').select('*').eq('mentorado_id', id).order('mes_referencia', { ascending: false }),
+          sb.from('vw_god_financeiro').select('*').eq('id', id).maybeSingle(),
+        ]);
+        if (cobRes.error) throw cobRes.error;
+        const cobs = cobRes.data || [];
+        const fin = finRes.data || {};
         const pagas = cobs.filter(c => c.status === 'pago');
         const totalPago = pagas.reduce((s, c) => s + (parseFloat(c.valor) || 0), 0);
+        // dia de pagamento: do cadastro OU derivado do vencimento da cobrança mais recente
+        let diaPgto = fin.dia_pagamento;
+        if (!diaPgto) {
+          const venc = cobs.find(c => c.data_vencimento)?.data_vencimento;
+          if (venc && venc.includes('-')) diaPgto = parseInt(venc.split('-')[2], 10) || null;
+        }
         if (!this.data.detail) this.data.detail = {};
         this.data.detail.cobrancas = cobs;
+        this.data.detail.finStatus = {
+          status_financeiro: fin.status_financeiro || null,
+          contrato_assinado: fin.contrato_assinado,
+          dia_pagamento: diaPgto || null,
+          faturamento_atual: fin.faturamento_atual || null,
+        };
         this.data.detail.finResumo = {
           total_pago: totalPago,
           qtd_pagas: pagas.length,
@@ -1492,7 +1508,7 @@ function operon() {
         };
       } catch (e) {
         console.error('[Spalla] loadFinCobrancas error:', e);
-        if (this.data.detail) { this.data.detail.cobrancas = []; this.data.detail.finResumo = null; }
+        if (this.data.detail) { this.data.detail.cobrancas = []; this.data.detail.finResumo = null; this.data.detail.finStatus = null; }
       }
     },
 
@@ -3671,6 +3687,7 @@ function operon() {
         this.data.detail = cached.data;
         this.ui.detailLoading = false;
         this._loadDetailWaMessages();
+      this.loadFinCobrancas(id);
         return;
       }
       if (sb) {
@@ -3728,6 +3745,7 @@ function operon() {
       this.ui.detailLoading = false;
       // Load WA messages for this mentee in background
       this._loadDetailWaMessages();
+      this.loadFinCobrancas(id);
     },
 
     async _loadDetailWaMessages() {

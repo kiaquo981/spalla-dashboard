@@ -1905,7 +1905,7 @@
             <select class="ln-select" x-model="ui.filters.risco"><option value="">Risco</option><option value="critico">Critico</option><option value="alto">Alto</option><option value="medio">Medio</option><option value="baixo">Baixo</option></select>
             <select class="ln-select" x-model="ui.filters.cohort"><option value="">Cohort</option><option value="N1">N1</option><option value="N2">N2</option></select>
             <select class="ln-select" x-model="ui.filters.status"><option value="">Status</option><option value="em_dia">Em Dia</option><option value="com_pendencia">Pendencia</option><option value="sem_call">Sem Call 21d+</option><option value="aguardando_resposta">Aguardando Resposta</option><option value="precisa_reforco">Reforço Pendente</option><option value="sem_mensagens_7d">Sem Mensagens 7d+</option><option value="sem_mensagens_14d">Silêncio total 14d+</option></select>
-            <select class="ln-select" x-model="ui.filters.financeiro"><option value="">Financeiro</option><option value="sem_contrato">Sem Contrato</option><option value="atrasado">Pgto Atrasado</option><option value="em_dia">Em Dia</option><option value="quitado">Quitado</option></select>
+            <select class="ln-select" x-model="ui.filters.financeiro"><option value="">Financeiro</option><option value="sem_contrato">Sem Contrato</option><option value="atrasado">Pgto Atrasado</option><option value="em_dia">Em Dia</option><option value="quitado">Quitado</option><option value="cancelado">Cancelado</option></select>
             <button class="ln-phase-pill" :class="{ 'ln-phase-pill--active': ui.filters.carteira === myCarteira }" @click="ui.filters.carteira = ui.filters.carteira === myCarteira ? '' : myCarteira" x-show="myCarteira" style="white-space:nowrap;font-size:12px;padding:4px 10px" title="Filtrar mentorados da minha carteira">Minha Carteira <span style="font-weight:700" x-text="'(' + data.mentees.filter(m => m.consultor_responsavel === myCarteira).length + ')'"></span></button>
             <select class="ln-select" x-model="ui.filters.carteira"><option value="">Consultor</option><option value="Lara">Lara</option><option value="Heitor">Heitor</option></select>
             <button class="ln-clear" @click="clearFilters()" x-show="ui.filters.fase || ui.filters.risco || ui.filters.cohort || ui.filters.status || ui.filters.financeiro || ui.filters.carteira">Limpar</button>
@@ -2325,12 +2325,15 @@
                   <!-- Status Financeiro -->
                   <div style="padding:10px 12px;background:var(--neutral-50);border-radius:8px;cursor:pointer" @click="openStatusEditModal(data.detail?.profile?.id)" title="Click pra atualizar">
                     <div style="font-size:11px;font-weight:600;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">Financeiro</div>
-                    <div style="font-size:14px;font-weight:600" :style="{ color: ({em_dia:'#0284c7',quitado:'#16a34a',pago:'#16a34a',atrasado:'#dc2626',sem_contrato:'#a16207'}[data.detail?.profile?.status_financeiro] || 'var(--neutral-700)') }" x-text="({em_dia:'Em dia',quitado:'Quitado',pago:'Pago',atrasado:'Atrasado',sem_contrato:'Sem contrato'}[data.detail?.profile?.status_financeiro] || '—')"></div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span class="badge" :style="`background:${finStatusColor(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)};color:#fff`" x-text="finStatusLabel(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)"></span>
+                      <span x-show="data.detail?.finResumo?.total_pago > 0" style="font-size:12px;color:var(--neutral-500)" x-text="formatCurrency(data.detail?.finResumo?.total_pago) + ' pago'"></span>
+                    </div>
                   </div>
                   <!-- Dia pagamento -->
                   <div style="padding:10px 12px;background:var(--neutral-50);border-radius:8px;cursor:pointer" @click="openStatusEditModal(data.detail?.profile?.id)" title="Click pra atualizar">
                     <div style="font-size:11px;font-weight:600;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">Dia pgto</div>
-                    <div style="font-size:14px;font-weight:600;color:var(--neutral-800)" x-text="data.detail?.profile?.dia_pagamento ? 'Dia ' + data.detail?.profile?.dia_pagamento : '—'"></div>
+                    <div style="font-size:14px;font-weight:600;color:var(--neutral-800)" x-text="(data.detail?.finStatus?.dia_pagamento ?? data.detail?.profile?.dia_pagamento) ? 'Dia ' + (data.detail?.finStatus?.dia_pagamento ?? data.detail?.profile?.dia_pagamento) : '—'"></div>
                   </div>
                 </div>
               </div>
@@ -7686,6 +7689,7 @@
                 <option value="atrasado">Atrasado (inadimplente)</option>
                 <option value="pago">Pago (à vista)</option>
                 <option value="sem_contrato">Sem contrato</option>
+                <option value="cancelado">Cancelado</option>
               </select>
             </label>
 
@@ -10752,11 +10756,12 @@
                         <td>
                           <span class="mc-card__fin-badge"
                             :class="{
-                              'mc-card__fin-badge--danger': m.status_financeiro === 'atrasado' || !m.contrato_assinado,
+                              'mc-card__fin-badge--danger': (m.status_financeiro === 'atrasado' || !m.contrato_assinado) && m.status_financeiro !== 'cancelado',
                               'mc-card__fin-badge--success': m.status_financeiro === 'quitado' || m.status_financeiro === 'pago',
                               'mc-card__fin-badge--warning': m.status_financeiro === 'em_dia',
                             }"
-                            x-text="!m.contrato_assinado ? 'SEM CONTRATO' : finStatusLabel(m.status_financeiro)">
+                            :style="m.status_financeiro === 'cancelado' ? 'background:#6b7280;color:#fff;border:none' : ''"
+                            x-text="m.status_financeiro === 'cancelado' ? 'CANCELADO' : (!m.contrato_assinado ? 'SEM CONTRATO' : finStatusLabel(m.status_financeiro))">
                           </span>
                         </td>
                         <td x-text="m.dia_pagamento ? `Dia ${m.dia_pagamento}` : '—'"></td>
