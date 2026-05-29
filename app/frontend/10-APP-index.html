@@ -10662,7 +10662,7 @@
                 Evolucao de Inadimplencias
               </div>
               <svg id="fin-chart-svg" class="fin-chart-svg" viewBox="0 0 560 120" preserveAspectRatio="xMidYMid meet"
-                x-effect="if (financeiro?.snapshots) renderFinChart(financeiro.snapshots)"></svg>
+                x-effect="if (financeiro?.snapshots && typeof renderFinChart === 'function') renderFinChart(financeiro.snapshots)"></svg>
             </div>
             <div class="fin-chart-empty" x-show="financeiro && (!financeiro?.snapshots || financeiro?.snapshots?.length < 2)">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -10704,8 +10704,8 @@
                       <tr :class="{ 'fin-row--alert': m.acao_pendente }">
                         <td>
                           <div class="fin-mentee">
-                            <div class="fin-avatar" :style="`background-image:url(${getPhoto(m.instagram || m.nome)})`" x-show="getPhoto(m.instagram || m.nome)"></div>
-                            <div class="fin-avatar fin-avatar--initials" x-show="!getPhoto(m.instagram || m.nome)" x-text="m.nome?.charAt(0) || '?'"></div>
+                            <div class="fin-avatar" :style="`background-image:url(${igPhoto(m.instagram || m.nome)})`" x-show="igPhoto(m.instagram || m.nome)"></div>
+                            <div class="fin-avatar fin-avatar--initials" x-show="!igPhoto(m.instagram || m.nome)" x-text="m.nome?.charAt(0) || '?'"></div>
                             <span class="fin-mentee__name" x-text="m.nome" @click="loadMenteeFinDetail(m.id)" style="cursor:pointer"></span>
                           </div>
                         </td>
