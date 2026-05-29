@@ -928,6 +928,8 @@ function operon() {
         list = list.filter(m => m.status_financeiro === 'em_dia');
       } else if (this.ui.filters.financeiro === 'quitado') {
         list = list.filter(m => m.status_financeiro === 'quitado');
+      } else if (this.ui.filters.financeiro === 'cancelado') {
+        list = list.filter(m => m.status_financeiro === 'cancelado');
       }
       if (this.ui.filters.carteira) {
         list = list.filter(m => m.consultor_responsavel === this.ui.filters.carteira);
@@ -1336,12 +1338,12 @@ function operon() {
     },
 
     finStatusLabel(status) {
-      const map = { em_dia: 'Em Dia', atrasado: 'Inadimplente', quitado: 'Quitado', sem_contrato: 'Sem Contrato' };
+      const map = { em_dia: 'Em Dia', atrasado: 'Inadimplente', quitado: 'Quitado', sem_contrato: 'Sem Contrato', cancelado: 'Cancelado' };
       return map[status] || status || '—';
     },
 
     finStatusColor(status) {
-      const map = { em_dia: '#22c55e', atrasado: '#ef4444', quitado: '#3b82f6', sem_contrato: '#f59e0b' };
+      const map = { em_dia: '#22c55e', atrasado: '#ef4444', quitado: '#3b82f6', sem_contrato: '#f59e0b', cancelado: '#6b7280' };
       return map[status] || '#9ca3af';
     },
 
