@@ -21,7 +21,12 @@ BACKEND_DIR = os.path.dirname(HERE)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from clickup_apply import apply_task_snapshot  # noqa: E402
+from clickup_apply import (  # noqa: E402
+    apply_comments,
+    apply_task_snapshot,
+    apply_time_entries,
+    apply_views,
+)
 
 
 class MockSupa:
@@ -208,3 +213,243 @@ def test_apply_task_with_no_tags_or_assignees():
     assert len(supa.writes_to('god_clickup_tasks')) == 1
     assert len(supa.writes_to('god_clickup_task_assignees')) == 0
     assert len(supa.writes_to('god_clickup_task_tags')) == 0
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — attachments inline em task.attachments[]
+# ---------------------------------------------------------------------------
+
+def test_apply_task_with_attachments_writes_to_god_clickup_task_attachments():
+    supa = MockSupa()
+    t = _sample_task()
+    t['attachments'] = [{
+        'id': 'att-1', 'title': 'doc.pdf', 'extension': 'pdf',
+        'url': 'https://x/doc.pdf', 'url_w_query': 'https://x/doc.pdf?sig=abc',
+        'size': '12345', 'mimetype': 'application/pdf',
+        'date': '1700000000000', 'is_folder': False,
+        'user': {'id': 42, 'username': 'Alice'},
+        'thumbnail_small': 'https://x/sm.jpg',
+    }]
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['attachments'] == 1
+    writes = supa.writes_to('god_clickup_task_attachments')
+    assert len(writes) == 1
+    body = writes[0]['body']
+    assert body['clickup_attachment_id'] == 'att-1'
+    assert body['clickup_task_id'] == 'task-1'
+    assert body['title'] == 'doc.pdf'
+    assert body['extension'] == 'pdf'
+    assert body['size'] == 12345
+    assert body['mimetype'] == 'application/pdf'
+    assert body['uploaded_by_user_id'] == '42'
+    assert body['is_folder'] is False
+    assert 'raw' in body
+    # DELETE+INSERT pattern: DELETE precedeu o INSERT
+    assert len(supa.deletes_to('god_clickup_task_attachments')) == 1
+
+
+def test_apply_task_attachments_idempotent_delete_first():
+    supa = MockSupa()
+    t = _sample_task()
+    t['attachments'] = [
+        {'id': 'a1', 'title': 'a.pdf', 'url': 'u', 'size': 1},
+        {'id': 'a2', 'title': 'b.pdf', 'url': 'u', 'size': 2},
+    ]
+    apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    # 2x: cada apply começa com DELETE.
+    apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    deletes = supa.deletes_to('god_clickup_task_attachments')
+    inserts = supa.writes_to('god_clickup_task_attachments')
+    assert len(deletes) == 2
+    assert len(inserts) == 4  # 2 attachments × 2 runs
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — checklists + items inline em task.checklists[]
+# ---------------------------------------------------------------------------
+
+def test_apply_task_with_checklists_and_items():
+    supa = MockSupa()
+    t = _sample_task()
+    t['checklists'] = [{
+        'id': 'cl-1', 'name': 'Steps', 'orderindex': 0,
+        'creator': {'id': 42},
+        'resolved': '1', 'unresolved': '2',
+        'date_created': '1700000000000',
+        'items': [
+            {'id': 'it-1', 'name': 'Step 1', 'resolved': True,
+             'orderindex': 0, 'assignee': {'id': 42},
+             'date_created': '1700000000000'},
+            {'id': 'it-2', 'name': 'Step 2', 'resolved': False,
+             'orderindex': 1, 'parent': 'it-1'},
+            {'id': 'it-3', 'name': 'Step 3', 'resolved': False,
+             'orderindex': 2},
+        ],
+    }]
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['checklists'] == 1
+    assert res['counters']['checklist_items'] == 3
+    cl_writes = supa.writes_to('god_clickup_task_checklists')
+    assert len(cl_writes) == 1
+    cl_body = cl_writes[0]['body']
+    assert cl_body['clickup_checklist_id'] == 'cl-1'
+    assert cl_body['clickup_task_id'] == 'task-1'
+    assert cl_body['name'] == 'Steps'
+    assert cl_body['creator_user_id'] == '42'
+    assert cl_body['resolved_count'] == 1
+    assert cl_body['unresolved_count'] == 2
+
+    item_writes = supa.writes_to('god_clickup_task_checklist_items')
+    assert len(item_writes) == 3
+    bodies = {w['body']['clickup_checklist_item_id']: w['body'] for w in item_writes}
+    assert bodies['it-1']['name'] == 'Step 1'
+    assert bodies['it-1']['resolved'] is True
+    assert bodies['it-1']['assignee_user_id'] == '42'
+    assert bodies['it-2']['parent_item_id'] == 'it-1'
+    assert bodies['it-3'].get('assignee_user_id') is None
+    # Parent FK encadeada: items referenciam checklist_id
+    assert bodies['it-1']['clickup_checklist_id'] == 'cl-1'
+
+
+def test_apply_task_no_checklists_no_writes():
+    supa = MockSupa()
+    t = _sample_task()
+    res = apply_task_snapshot(t, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['checklists'] == 0
+    assert res['counters']['checklist_items'] == 0
+    assert len(supa.writes_to('god_clickup_task_checklists')) == 0
+    assert len(supa.writes_to('god_clickup_task_checklist_items')) == 0
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — apply_comments (standalone)
+# ---------------------------------------------------------------------------
+
+def test_apply_comments_writes_to_god_clickup_task_comments():
+    supa = MockSupa()
+    comments = [{
+        'id': 'cm-1',
+        'comment_text': 'Hello',
+        'user': {'id': 42, 'username': 'Alice'},
+        'resolved': False,
+        'date': '1700000000000',
+        'reactions': [],
+    }]
+    res = apply_comments('task-1', comments, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['comments'] == 1
+    writes = supa.writes_to('god_clickup_task_comments')
+    assert len(writes) == 1
+    body = writes[0]['body']
+    assert body['clickup_comment_id'] == 'cm-1'
+    assert body['clickup_task_id'] == 'task-1'
+    assert body['comment_text'] == 'Hello'
+    assert body['user_id'] == '42'
+    assert body['resolved'] is False
+    assert body['date_ms'] == 1700000000000
+
+
+def test_apply_comments_fragments_concatenated():
+    """ClickUp pode mandar comment_text=None + comment[] como array de fragments."""
+    supa = MockSupa()
+    comments = [{
+        'id': 'cm-1',
+        'comment': [
+            {'text': 'Hello '},
+            {'text': 'world'},
+        ],
+        'user': {'id': 42},
+        'date': '1700000000000',
+    }]
+    apply_comments('task-1', comments, source='bootstrap', _supa_fn=supa)
+    body = supa.writes_to('god_clickup_task_comments')[0]['body']
+    assert body['comment_text'] == 'Hello world'
+
+
+def test_apply_comments_invalid_source_raises():
+    supa = MockSupa()
+    with pytest.raises(ValueError):
+        apply_comments('task-1', [], source='bogus', _supa_fn=supa)
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — apply_time_entries (standalone)
+# ---------------------------------------------------------------------------
+
+def test_apply_time_entries_writes_to_god_clickup_task_time_entries():
+    supa = MockSupa()
+    entries = [{
+        'id': 'te-1',
+        'task': {'id': 'task-1', 'name': 'X'},
+        'user': {'id': 42, 'username': 'Alice'},
+        'billable': True,
+        'start': '1700000000000',
+        'end': '1700000003600000',
+        'duration': '3600000',
+        'description': 'work',
+        'source': 'clickup',
+        'at': '1700000003600000',
+        'tags': [],
+    }]
+    res = apply_time_entries(entries, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['time_entries'] == 1
+    body = supa.writes_to('god_clickup_task_time_entries')[0]['body']
+    assert body['clickup_time_entry_id'] == 'te-1'
+    assert body['clickup_task_id'] == 'task-1'
+    assert body['user_id'] == '42'
+    assert body['billable'] is True
+    assert body['start_ms'] == 1700000000000
+    assert body['duration_ms'] == 3600000
+
+
+def test_apply_time_entries_skips_entries_without_task():
+    """Entries que não tem task embedded são puladas (skipped_no_task counter)."""
+    supa = MockSupa()
+    entries = [
+        {'id': 'te-1'},  # nenhuma task ref
+        {'id': 'te-2', 'task': {'id': 'task-2'},
+         'start': '1700000000000', 'duration': '1000'},
+    ]
+    res = apply_time_entries(entries, source='bootstrap', _supa_fn=supa)
+    assert res['counters']['time_entries'] == 1
+    assert res['counters']['skipped_no_task'] == 1
+    assert len(supa.writes_to('god_clickup_task_time_entries')) == 1
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — apply_views
+# ---------------------------------------------------------------------------
+
+def test_apply_views_with_space_parent():
+    supa = MockSupa()
+    views = [
+        {'id': 'v-1', 'name': 'All', 'type': 'list',
+         'creator': {'id': 42}, 'protected': False,
+         'orderindex': 0, 'visibility': 'public'},
+    ]
+    count = apply_views(views, parent_type='space', parent_id='sp1', _supa_fn=supa)
+    assert count == 1
+    body = supa.writes_to('god_clickup_views')[0]['body']
+    assert body['clickup_view_id'] == 'v-1'
+    assert body['parent_type'] == 'space'
+    assert body['clickup_space_id'] == 'sp1'
+    assert body['clickup_folder_id'] is None
+    assert body['clickup_list_id'] is None
+    assert body['creator_user_id'] == '42'
+
+
+def test_apply_views_with_list_parent():
+    supa = MockSupa()
+    apply_views(
+        [{'id': 'v-2', 'name': 'Board', 'type': 'board'}],
+        parent_type='list', parent_id='L1', _supa_fn=supa,
+    )
+    body = supa.writes_to('god_clickup_views')[0]['body']
+    assert body['parent_type'] == 'list'
+    assert body['clickup_list_id'] == 'L1'
+    assert body['clickup_space_id'] is None
+
+
+def test_apply_views_invalid_parent_raises():
+    supa = MockSupa()
+    with pytest.raises(ValueError):
+        apply_views([], parent_type='bogus', parent_id='x', _supa_fn=supa)

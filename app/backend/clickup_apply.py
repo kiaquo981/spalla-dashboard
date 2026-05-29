@@ -284,6 +284,391 @@ def _sync_tags(
 
 
 # ---------------------------------------------------------------------------
+# Tier 2 — Attachments inline (god_clickup_task_attachments)
+# ---------------------------------------------------------------------------
+
+def _sync_attachments(
+    clickup_task_id: str,
+    payload_attachments: list,
+    *,
+    supa_fn: Callable,
+    dry_run: bool,
+) -> int:
+    """Sync inline task.attachments[] → god_clickup_task_attachments.
+
+    DELETE+INSERT por task (estado completo do payload).
+    """
+    if dry_run:
+        return len(payload_attachments or [])
+
+    try:
+        supa_fn(
+            'DELETE',
+            f"god_clickup_task_attachments?clickup_task_id=eq.{clickup_task_id}",
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning('delete task_attachments(task=%s) failed (ignored): %s',
+                    clickup_task_id, e)
+        return 0
+
+    count = 0
+    for att in (payload_attachments or []):
+        if not isinstance(att, dict):
+            continue
+        att_id = att.get('id')
+        if att_id is None:
+            continue
+        uploader = att.get('user') or {}
+        row = {
+            'clickup_attachment_id': str(att_id),
+            'clickup_task_id': clickup_task_id,
+            'title': att.get('title'),
+            'extension': att.get('extension'),
+            'thumbnail_small': att.get('thumbnail_small'),
+            'thumbnail_medium': att.get('thumbnail_medium'),
+            'thumbnail_large': att.get('thumbnail_large'),
+            'url': att.get('url'),
+            'url_w_query': att.get('url_w_query'),
+            'uploaded_by_user_id': str(uploader.get('id')) if isinstance(uploader, dict) and uploader.get('id') else None,
+            'size': _to_int(att.get('size')),
+            'mimetype': att.get('mimetype'),
+            'date_ms': _to_int_ms(att.get('date')),
+            'is_folder': att.get('is_folder'),
+            'parent_comment_id': (str(att.get('parent_comment_id'))
+                                  if att.get('parent_comment_id') else None),
+            'raw': att,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                supa_fn,
+                'god_clickup_task_attachments?on_conflict=clickup_attachment_id',
+                row,
+            )
+            count += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning('insert task_attachment(task=%s, att=%s) failed: %s',
+                        clickup_task_id, att_id, e)
+    return count
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — Checklists + items (inline em task.checklists[])
+# ---------------------------------------------------------------------------
+
+def _sync_checklists(
+    clickup_task_id: str,
+    payload_checklists: list,
+    *,
+    supa_fn: Callable,
+    dry_run: bool,
+) -> dict:
+    """Sync inline task.checklists[] (+ items[]) → god_clickup_task_checklists*.
+
+    Strategy: DELETE all checklists pra essa task (ON DELETE CASCADE limpa items)
+    + UPSERT checklists + UPSERT items. Idempotente.
+    """
+    counts = {'checklists': 0, 'checklist_items': 0}
+    if dry_run:
+        counts['checklists'] = len(payload_checklists or [])
+        for c in (payload_checklists or []):
+            counts['checklist_items'] += len((c.get('items') or []) if isinstance(c, dict) else [])
+        return counts
+
+    try:
+        supa_fn(
+            'DELETE',
+            f"god_clickup_task_checklists?clickup_task_id=eq.{clickup_task_id}",
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning('delete task_checklists(task=%s) failed (ignored): %s',
+                    clickup_task_id, e)
+        return counts
+
+    for cl in (payload_checklists or []):
+        if not isinstance(cl, dict):
+            continue
+        cl_id = cl.get('id')
+        if cl_id is None:
+            continue
+        creator = cl.get('creator')
+        # ClickUp pode mandar creator como objeto OU como int (user id puro).
+        if isinstance(creator, dict):
+            creator_user_id = str(creator.get('id')) if creator.get('id') else None
+        elif creator is not None:
+            creator_user_id = str(creator)
+        else:
+            creator_user_id = None
+        cl_row = {
+            'clickup_checklist_id': str(cl_id),
+            'clickup_task_id': clickup_task_id,
+            'name': cl.get('name'),
+            'orderindex': cl.get('orderindex'),
+            'creator_user_id': creator_user_id,
+            'resolved_count': _to_int(cl.get('resolved')),
+            'unresolved_count': _to_int(cl.get('unresolved')),
+            'date_created_ms': _to_int_ms(cl.get('date_created')),
+            'raw': cl,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                supa_fn,
+                'god_clickup_task_checklists?on_conflict=clickup_checklist_id',
+                cl_row,
+            )
+            counts['checklists'] += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning('insert task_checklist(task=%s, cl=%s) failed: %s',
+                        clickup_task_id, cl_id, e)
+            continue
+
+        for item in (cl.get('items') or []):
+            if not isinstance(item, dict):
+                continue
+            item_id = item.get('id')
+            if item_id is None:
+                continue
+            assignee = item.get('assignee') if isinstance(item.get('assignee'), dict) else None
+            it_row = {
+                'clickup_checklist_item_id': str(item_id),
+                'clickup_checklist_id': str(cl_id),
+                'clickup_task_id': clickup_task_id,
+                'name': item.get('name'),
+                'orderindex': item.get('orderindex'),
+                'assignee_user_id': (str(assignee.get('id'))
+                                     if assignee and assignee.get('id') else None),
+                'resolved': item.get('resolved'),
+                'parent_item_id': (str(item.get('parent'))
+                                   if item.get('parent') else None),
+                'date_created_ms': _to_int_ms(item.get('date_created')),
+                'raw': item,
+                'mirrored_at': _now_iso(),
+            }
+            try:
+                _supa_upsert(
+                    supa_fn,
+                    'god_clickup_task_checklist_items?on_conflict=clickup_checklist_item_id',
+                    it_row,
+                )
+                counts['checklist_items'] += 1
+            except Exception as e:  # noqa: BLE001
+                log.warning('insert checklist_item(cl=%s, item=%s) failed: %s',
+                            cl_id, item_id, e)
+    return counts
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — Comments (GET /task/{id}/comment, separado de apply_task_snapshot)
+# ---------------------------------------------------------------------------
+
+def apply_comments(
+    clickup_task_id: str,
+    comments: list,
+    *,
+    source: str = 'bootstrap',
+    dry_run: bool = False,
+    _supa_fn: Optional[Callable] = None,
+) -> dict:
+    """Apply lista de comentários de uma task → god_clickup_task_comments.
+
+    Idempotente via UPSERT por clickup_comment_id. Não deleta ausentes:
+    comentários no ClickUp não são "removidos do array" — ficam até deletados
+    explicitamente. Pra simplicidade Tier 2, só faz UPSERT (não tracking de
+    delete remoto). Webhook de comment.delete (E1) vai cobrir isso.
+    """
+    if source not in _VALID_SOURCES:
+        raise ValueError(f"source must be one of {_VALID_SOURCES}, got {source!r}")
+    if _supa_fn is None:
+        raise RuntimeError("apply_comments called without _supa_fn")
+
+    counters = {'comments': 0}
+    if dry_run:
+        counters['comments'] = len(comments or [])
+        return {'outcome': 'applied', 'counters': counters,
+                'clickup_task_id': clickup_task_id}
+
+    for c in (comments or []):
+        if not isinstance(c, dict):
+            continue
+        cid = c.get('id')
+        if cid is None:
+            continue
+        user = c.get('user') or {}
+        assignee = c.get('assignee') if isinstance(c.get('assignee'), dict) else None
+        assigned_by = c.get('assigned_by') if isinstance(c.get('assigned_by'), dict) else None
+        # comment_text pode vir como string ou array de fragments
+        text = c.get('comment_text')
+        if text is None:
+            frags = c.get('comment') or []
+            if isinstance(frags, list):
+                text = ''.join(f.get('text', '') for f in frags if isinstance(f, dict))
+        row = {
+            'clickup_comment_id': str(cid),
+            'clickup_task_id': clickup_task_id,
+            'user_id': str(user.get('id')) if isinstance(user, dict) and user.get('id') else None,
+            'comment_text': text,
+            'resolved': c.get('resolved'),
+            'assignee_user_id': (str(assignee.get('id'))
+                                 if assignee and assignee.get('id') else None),
+            'assigned_by_user_id': (str(assigned_by.get('id'))
+                                    if assigned_by and assigned_by.get('id') else None),
+            'reactions': c.get('reactions'),
+            'date_ms': _to_int_ms(c.get('date')),
+            'raw': c,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                _supa_fn,
+                'god_clickup_task_comments?on_conflict=clickup_comment_id',
+                row,
+            )
+            counters['comments'] += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning('insert task_comment(task=%s, cid=%s) failed: %s',
+                        clickup_task_id, cid, e)
+    return {'outcome': 'applied', 'counters': counters,
+            'clickup_task_id': clickup_task_id}
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — Time entries (GET /team/{id}/time_entries, batched)
+# ---------------------------------------------------------------------------
+
+def apply_time_entries(
+    entries: list,
+    *,
+    source: str = 'bootstrap',
+    dry_run: bool = False,
+    _supa_fn: Optional[Callable] = None,
+) -> dict:
+    """Apply array de time entries → god_clickup_task_time_entries.
+
+    Cada entry vem com `.task.id` (ClickUp embeds the task) — usamos isso pra
+    FK. Entries sem task_id são puladas (não existe coluna "team-level entry"
+    no mirror — só task-level).
+    """
+    if source not in _VALID_SOURCES:
+        raise ValueError(f"source must be one of {_VALID_SOURCES}, got {source!r}")
+    if _supa_fn is None:
+        raise RuntimeError("apply_time_entries called without _supa_fn")
+
+    counters = {'time_entries': 0, 'skipped_no_task': 0}
+    if dry_run:
+        counters['time_entries'] = len(entries or [])
+        return {'outcome': 'applied', 'counters': counters}
+
+    for e in (entries or []):
+        if not isinstance(e, dict):
+            continue
+        eid = e.get('id')
+        if eid is None:
+            continue
+        task_obj = e.get('task') if isinstance(e.get('task'), dict) else {}
+        task_id = task_obj.get('id') if isinstance(task_obj, dict) else None
+        if not task_id:
+            counters['skipped_no_task'] += 1
+            continue
+        user = e.get('user') if isinstance(e.get('user'), dict) else {}
+        row = {
+            'clickup_time_entry_id': str(eid),
+            'clickup_task_id': str(task_id),
+            'user_id': str(user.get('id')) if isinstance(user, dict) and user.get('id') else None,
+            'billable': e.get('billable'),
+            'start_ms': _to_int_ms(e.get('start')),
+            'end_ms': _to_int_ms(e.get('end')),
+            'duration_ms': _to_int_ms(e.get('duration')),
+            'description': e.get('description'),
+            'source': e.get('source'),
+            'at_ms': _to_int_ms(e.get('at')),
+            'tags': e.get('tags'),
+            'raw': e,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                _supa_fn,
+                'god_clickup_task_time_entries?on_conflict=clickup_time_entry_id',
+                row,
+            )
+            counters['time_entries'] += 1
+        except Exception as ex:  # noqa: BLE001
+            log.warning('insert time_entry(eid=%s, task=%s) failed: %s',
+                        eid, task_id, ex)
+    return {'outcome': 'applied', 'counters': counters}
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — Views (god_clickup_views), populada em fase do bootstrap
+# ---------------------------------------------------------------------------
+
+def apply_views(
+    views: list,
+    *,
+    parent_type: str,
+    parent_id: str,
+    dry_run: bool = False,
+    _supa_fn: Optional[Callable] = None,
+) -> int:
+    """UPSERT array de views de um parent (space/folder/list) → god_clickup_views.
+
+    `parent_type` decide qual FK preencher. ClickUp manda parent vazio em
+    alguns casos (views workspace-level); aceitamos isso e preenchemos só o
+    parent que foi informado.
+    """
+    if _supa_fn is None:
+        raise RuntimeError("apply_views called without _supa_fn")
+    if parent_type not in ('space', 'folder', 'list', 'everything', 'workspace'):
+        raise ValueError(
+            f"parent_type must be space|folder|list|everything|workspace, got {parent_type!r}"
+        )
+    if dry_run:
+        return len(views or [])
+
+    count = 0
+    for v in (views or []):
+        if not isinstance(v, dict):
+            continue
+        vid = v.get('id')
+        if not vid:
+            continue
+        creator = v.get('creator')
+        if isinstance(creator, dict):
+            creator_user_id = str(creator.get('id')) if creator.get('id') else None
+        elif creator is not None:
+            creator_user_id = str(creator)
+        else:
+            creator_user_id = None
+        row = {
+            'clickup_view_id': str(vid),
+            'name': v.get('name'),
+            'type': v.get('type'),
+            'parent_type': parent_type,
+            'clickup_space_id': str(parent_id) if parent_type == 'space' else None,
+            'clickup_folder_id': str(parent_id) if parent_type == 'folder' else None,
+            'clickup_list_id': str(parent_id) if parent_type == 'list' else None,
+            'creator_user_id': creator_user_id,
+            'protected': v.get('protected'),
+            'orderindex': v.get('orderindex'),
+            'visibility': v.get('visibility'),
+            'raw': v,
+            'mirrored_at': _now_iso(),
+        }
+        try:
+            _supa_upsert(
+                _supa_fn,
+                'god_clickup_views?on_conflict=clickup_view_id',
+                row,
+            )
+            count += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning('insert view(id=%s, parent=%s/%s) failed: %s',
+                        vid, parent_type, parent_id, e)
+    return count
+
+
+# ---------------------------------------------------------------------------
 # apply_task_snapshot — heart do mirror
 # ---------------------------------------------------------------------------
 
@@ -323,7 +708,8 @@ def apply_task_snapshot(
 
     clickup_task_id = str(t['id'])
     counters: dict = {'tasks': 0, 'assignees': 0, 'watchers': 0,
-                      'group_assignees': 0, 'tags': 0}
+                      'group_assignees': 0, 'tags': 0,
+                      'attachments': 0, 'checklists': 0, 'checklist_items': 0}
 
     # 1. UPSERT task row
     row = _build_task_row(t, increment_webhook=(source in _WEBHOOK_VERSION_SOURCES))
@@ -354,7 +740,25 @@ def apply_task_snapshot(
         dry_run=dry_run,
     )
 
-    # 4. Activity log (idempotente via event_id; bootstrap não polui muito)
+    # 4. Tier 2 — Sync attachments (inline em task.attachments[])
+    counters['attachments'] = _sync_attachments(
+        clickup_task_id,
+        t.get('attachments') or [],
+        supa_fn=_supa_fn,
+        dry_run=dry_run,
+    )
+
+    # 5. Tier 2 — Sync checklists + items (inline em task.checklists[])
+    cl_counts = _sync_checklists(
+        clickup_task_id,
+        t.get('checklists') or [],
+        supa_fn=_supa_fn,
+        dry_run=dry_run,
+    )
+    counters['checklists'] = cl_counts.get('checklists', 0)
+    counters['checklist_items'] = cl_counts.get('checklist_items', 0)
+
+    # 6. Activity log (idempotente via event_id; bootstrap não polui muito)
     if not dry_run:
         try:
             event_id = f"apply:{source}:{clickup_task_id}:{int(time.monotonic_ns())}"
