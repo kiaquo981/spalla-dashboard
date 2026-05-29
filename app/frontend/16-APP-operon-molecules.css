@@ -2468,3 +2468,259 @@
 }
 
 /* Gap vertical ainda maior pra dashboard com muito card full-row */
+
+/* ================================================================
+   PR C — Board do Consultor: filtros pill com bg brand quando ativo
+   User: "tinha um background marrom no que tava selecionado, ali tá
+   amontado e estranho o priortario, todos, onboarding"
+   ================================================================ */
+
+/* Reset container: mais respiro + visual de tab bar */
+.op-cc-page .op-cc-board-filters {
+  gap: var(--sp-3, 0.75rem) !important;
+  padding: var(--sp-4, 1rem) var(--sp-5, 1.25rem) !important;
+  background: var(--cream-50, #faf9f5);
+  border-bottom: 1px solid var(--cream-200, #eceae3);
+}
+
+/* Label "FASE" / "CONSULTOR" mais marcante */
+.op-cc-page .op-cc-board-filters__label {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em !important;
+  color: var(--brand-900, #35301d) !important;
+  margin-right: var(--sp-2, 0.5rem) !important;
+}
+
+/* Botões pill - estado base: outlined transparente */
+.op-cc-page .op-cc-board-filters button.badge {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  padding: 6px 14px !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: var(--neutral-600, #757165) !important;
+  border: 1px solid transparent !important;
+  transition: all 0.15s ease !important;
+  cursor: pointer !important;
+  letter-spacing: 0.01em !important;
+}
+
+/* Hover sutil */
+.op-cc-page .op-cc-board-filters button.badge:hover {
+  background: var(--cream-200, #eceae3) !important;
+  color: var(--brand-900, #35301d) !important;
+}
+
+/* ATIVO — fundo marrom brand + texto creme */
+.op-cc-page .op-cc-board-filters button.badge--primary {
+  background: var(--brand-800, #4a4329) !important;
+  color: var(--cream-50, #faf9f5) !important;
+  box-shadow: 0 1px 3px rgba(53, 48, 29, 0.15) !important;
+}
+.op-cc-page .op-cc-board-filters button.badge--info {
+  background: #0369a1 !important;
+  color: #fff !important;
+  box-shadow: 0 1px 3px rgba(3, 105, 161, 0.25) !important;
+}
+.op-cc-page .op-cc-board-filters button.badge--warning {
+  background: #b45309 !important;
+  color: #fff !important;
+  box-shadow: 0 1px 3px rgba(180, 83, 9, 0.25) !important;
+}
+.op-cc-page .op-cc-board-filters button.badge--success {
+  background: #15803d !important;
+  color: #fff !important;
+  box-shadow: 0 1px 3px rgba(21, 128, 61, 0.25) !important;
+}
+
+/* Divider mais discreto e maior */
+.op-cc-page .op-cc-board-filters__divider {
+  height: 20px !important;
+  margin: 0 var(--sp-2, 0.5rem) !important;
+  background: var(--cream-400, #d6d2c5) !important;
+}
+
+/* Count mentorados no final */
+.op-cc-page .op-cc-board-filters__count {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--neutral-600, #757165) !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+}
+
+/* Filtro de consultor: botão chip com avatar embutido */
+.op-cc-page .op-cc-board-filters--consultor button.badge {
+  padding: 4px 12px 4px 4px !important;
+  gap: 8px !important;
+}
+.op-cc-page .op-cc-board-filters--consultor button.badge:not(.badge--primary) .op-cc-ds-assignee {
+  filter: grayscale(0.4) opacity(0.85);
+}
+.op-cc-page .op-cc-board-filters--consultor button.badge--primary .op-cc-ds-assignee {
+  border-color: rgba(255, 255, 255, 0.5) !important;
+}
+
+/* ================================================================
+   PR D — DOSSIÊS redesign: tracks horizontais (estilo Planejamento)
+   User: "tinha um board para atrasados e quem era o responsavel,
+   e para que mentorado era, e os para entregar, quanto tempo
+   faltava, era tudo horizontal, com visual atrativo e bem organizado"
+   ================================================================ */
+
+.op-cc-ds-tracks {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--sp-4, 1rem);
+  padding: var(--sp-4, 1rem) var(--sp-5, 1.25rem) var(--sp-5, 1.25rem);
+}
+
+.op-cc-ds-track {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3, 0.75rem);
+  min-width: 0;
+}
+
+.op-cc-ds-track__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.op-cc-ds-track__header--atrasados {
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+.op-cc-ds-track__header--entregar {
+  background: linear-gradient(135deg, var(--cream-100, #f5f4f0) 0%, var(--cream-200, #eceae3) 100%);
+  color: var(--brand-900, #35301d);
+  border: 1px solid var(--cream-300, #e6e3da);
+}
+.op-cc-ds-track__header--entregues {
+  background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+  color: #14532d;
+  border: 1px solid #bbf7d0;
+}
+
+.op-cc-ds-track__count {
+  font-size: 13px;
+  font-weight: 800;
+  font-family: var(--font-display, 'Fraunces', Georgia, serif);
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.op-cc-ds-track__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 80px;
+}
+
+.op-cc-ds-track__empty {
+  font-size: 12px;
+  color: var(--neutral-400);
+  font-style: italic;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+/* Cards de dossiê */
+.op-cc-ds-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--cream-300, #e6e3da);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(53, 48, 29, 0.04);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-decoration: none;
+  color: inherit;
+}
+.op-cc-ds-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(53, 48, 29, 0.08);
+  border-color: var(--brand-400, #a89a6b);
+}
+
+.op-cc-ds-card--atrasado {
+  border-left: 3px solid #dc2626;
+}
+.op-cc-ds-card--soon {
+  border-left: 3px solid #ea580c;
+}
+.op-cc-ds-card--ok {
+  border-left: 3px solid #16a34a;
+}
+
+.op-cc-ds-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.op-cc-ds-card__mentor {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand-900, #35301d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.op-cc-ds-card__prazo {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.op-cc-ds-card__prazo--overdue {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.op-cc-ds-card__prazo--soon {
+  background: #ffedd5;
+  color: #9a3412;
+}
+.op-cc-ds-card__prazo--ok {
+  background: var(--cream-100, #f5f4f0);
+  color: var(--brand-900, #35301d);
+}
+
+.op-cc-ds-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--neutral-500);
+}
+
+.op-cc-ds-card__tipo {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.op-cc-ds-card__resp {
+  flex-shrink: 0;
+}
