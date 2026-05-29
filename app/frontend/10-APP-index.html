@@ -688,24 +688,24 @@
               <!-- Filter chips (row própria pra dar respiro vs título — fix amontoado) -->
               <div class="op-cc-board-filters">
                 <span class="op-cc-board-filters__label">Fase</span>
-                <button @click="ui.ccBoardFilter='priority'" :class="ui.ccBoardFilter==='priority' ? 'badge badge--sm badge--primary' : 'badge badge--sm badge--neutral' op-cursor-pointer" style="border:none">Prioritários</button>
-                <button @click="ui.ccBoardFilter='all'" :class="ui.ccBoardFilter==='all' ? 'badge badge--sm badge--primary' : 'badge badge--sm badge--neutral' op-cursor-pointer" style="border:none">Todos</button>
+                <button @click="ui.ccBoardFilter='priority'" :class="ui.ccBoardFilter==='priority' ? 'badge badge--sm badge--primary op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'" style="border:none">Prioritários</button>
+                <button @click="ui.ccBoardFilter='all'" :class="ui.ccBoardFilter==='all' ? 'badge badge--sm badge--primary op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'" style="border:none">Todos</button>
                 <span class="op-cc-board-filters__divider"></span>
-                <button @click="ui.ccBoardFilter='onboarding'" :class="ui.ccBoardFilter==='onboarding' ? 'badge badge--sm badge--info' : 'badge badge--sm badge--neutral' op-cursor-pointer" style="border:none">Onboarding</button>
-                <button @click="ui.ccBoardFilter='concepcao'" :class="ui.ccBoardFilter==='concepcao' ? 'badge badge--sm badge--warning' : 'badge badge--sm badge--neutral' op-cursor-pointer" style="border:none">Concepção</button>
-                <button @click="ui.ccBoardFilter='validacao'" :class="ui.ccBoardFilter==='validacao' ? 'badge badge--sm badge--success' : 'badge badge--sm badge--neutral' op-cursor-pointer" style="border:none">Validação</button>
-                <button @click="ui.ccBoardFilter='escala'" :class="ui.ccBoardFilter==='escala' ? 'badge badge--sm badge--neutral' : 'badge badge--sm badge--neutral' op-cursor-pointer" style="border:none;opacity:.7">Escala</button>
+                <button @click="ui.ccBoardFilter='onboarding'" :class="ui.ccBoardFilter==='onboarding' ? 'badge badge--sm badge--info op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'" style="border:none">Onboarding</button>
+                <button @click="ui.ccBoardFilter='concepcao'" :class="ui.ccBoardFilter==='concepcao' ? 'badge badge--sm badge--warning op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'" style="border:none">Concepção</button>
+                <button @click="ui.ccBoardFilter='validacao'" :class="ui.ccBoardFilter==='validacao' ? 'badge badge--sm badge--success op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'" style="border:none">Validação</button>
+                <button @click="ui.ccBoardFilter='escala'" :class="ui.ccBoardFilter==='escala' ? 'badge badge--sm badge--neutral op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'" style="border:none;opacity:.7">Escala</button>
                 <span class="op-cc-board-filters__count" x-text="ccBoardFiltered().length + ' mentorados'"></span>
               </div>
               <!-- Filtro de consultor (fase 4c) — aparece apenas quando há >1 consultor na carteira -->
               <div class="op-cc-board-filters op-cc-board-filters--consultor" x-show="ccBoardConsultores().length > 1">
                 <span class="op-cc-board-filters__label">Consultor</span>
                 <button @click="ui.ccBoardConsultor='all'"
-                        :class="ui.ccBoardConsultor==='all' ? 'badge badge--sm badge--primary' : 'badge badge--sm badge--neutral' op-cursor-pointer"
+                        :class="ui.ccBoardConsultor==='all' ? 'badge badge--sm badge--primary op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'"
                         style="border:none">Todos</button>
                 <template x-for="c in ccBoardConsultores()" :key="c.nome">
                   <button @click="ui.ccBoardConsultor = c.nome"
-                          :class="ui.ccBoardConsultor === c.nome ? 'badge badge--sm badge--primary' : 'badge badge--sm badge--neutral' op-cursor-pointer"
+                          :class="ui.ccBoardConsultor === c.nome ? 'badge badge--sm badge--primary op-cursor-pointer' : 'badge badge--sm badge--neutral op-cursor-pointer'"
                           style="border:none;display:inline-flex;align-items:center;gap:6px">
                     <span class="op-cc-ds-assignee"
                           style="width:16px;height:16px;font-size:8px;border-width:1px"
