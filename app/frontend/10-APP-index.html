@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="16-APP-operon-molecules.css?v=24">
   <link rel="stylesheet" href="17-APP-operon-utilities.css?v=2">
   <link rel="stylesheet" href="18-APP-operon-bridge.css?v=1">
-  <link rel="stylesheet" href="13-APP-styles.css?v=225">
+  <link rel="stylesheet" href="13-APP-styles.css?v=226">
   <style>
     [x-cloak] { display: none !important; }
     #loading-fallback { position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1c1910,#35301d,#1c1910);font-family:'Inter',system-ui,sans-serif;color:var(--brand-500,#8a7d52);font-size:24px;font-weight:700;letter-spacing:0.05em; }
@@ -6837,72 +6837,73 @@
         </div>
 
         <!-- ===================== CLICKUP MIRROR EXPLORER ===================== -->
-        <div class="page-content cu" x-show="ui.page === 'clickup'" x-transition x-cloak
+        <div class="page-content cum-explorer" x-show="ui.page === 'clickup'" x-transition x-cloak
+             :class="{ 'cum-explorer--detail': clickup.selectedTask || clickup.views.length }"
              x-effect="if (ui.page === 'clickup' && !clickup.tree.spaces.length && !clickup.loading) loadClickupTree()"
              style="padding:0">
 
-          <!-- ============ COLUNA 1: árvore Spaces -> Folders -> Lists ============ -->
-          <aside class="cu-side">
-            <div class="cu-side__head">
-              <span class="cu-side__logo">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 16.7l3.6-2.8c1.9 2.5 3.9 3.6 6.2 3.6 2.2 0 4.2-1.1 6-3.5l3.7 2.7c-2.6 3.5-5.8 5.3-9.7 5.3-3.9 0-7.1-1.8-9.8-5.3z"/><path d="M12 5.9L5.6 11.5 2.6 8 12 .1 21.4 8l-3 3.4L12 5.9z"/></svg>
+          <!-- ============ COLUNA 1: árvore Spaces -> Folders -> Lists (reusa visual da tasks-sidebar) ============ -->
+          <aside class="cum-tree-pane">
+            <div class="cum-tree-pane__head">
+              <span class="cum-tree-pane__logo">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 16.7l3.6-2.8c1.9 2.5 3.9 3.6 6.2 3.6 2.2 0 4.2-1.1 6-3.5l3.7 2.7c-2.6 3.5-5.8 5.3-9.7 5.3-3.9 0-7.1-1.8-9.8-5.3z"/><path d="M12 5.9L5.6 11.5 2.6 8 12 .1 21.4 8l-3 3.4L12 5.9z"/></svg>
               </span>
-              <span class="cu-side__title">ClickUp Mirror</span>
-              <button class="cu-iconbtn" @click="loadClickupTree()" :disabled="clickup.loading" title="Recarregar">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span class="cum-tree-pane__title">ClickUp Mirror</span>
+              <button class="cum-icon-btn" @click="loadClickupTree()" :disabled="clickup.loading" title="Recarregar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
               </button>
             </div>
 
             <!-- skeleton da árvore -->
-            <div x-show="clickup.loading && !clickup.tree.spaces.length" style="padding:14px 12px">
+            <div x-show="clickup.loading && !clickup.tree.spaces.length" style="padding:6px 0">
               <template x-for="i in 6" :key="i">
-                <div class="cu-sk-row" style="border:none;padding:9px 8px">
-                  <div class="cu-sk" style="width:20px;height:20px;border-radius:6px"></div>
-                  <div class="cu-sk" :style="'height:11px;border-radius:6px;width:'+(50+(i*7)%40)+'%'"></div>
+                <div class="cum-skel-row">
+                  <div class="cum-skel" style="width:20px;height:20px"></div>
+                  <div class="cum-skel" :style="'height:11px;flex:1;max-width:'+(50+(i*7)%40)+'%'"></div>
                 </div>
               </template>
             </div>
-            <div x-show="clickup.error" class="cu-error" x-text="clickup.error"></div>
+            <div x-show="clickup.error" class="cum-error" x-text="clickup.error"></div>
 
-            <div class="cu-tree">
+            <div class="cum-tree">
               <template x-for="(sp, spi) in clickup.tree.spaces" :key="sp.id">
-                <div class="cu-space">
+                <div>
                   <!-- space row -->
-                  <div class="cu-row cu-row--space" @click="clickup.expanded[sp.id] = !clickup.expanded[sp.id]">
-                    <span class="cu-row__chev" :class="{ open: clickup.expanded[sp.id] }">
+                  <div class="cum-row" @click="clickup.expanded[sp.id] = !clickup.expanded[sp.id]">
+                    <span class="cum-row__chev" :class="{ 'is-open': clickup.expanded[sp.id] }">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
                     </span>
-                    <span class="cu-spaceico" :style="'background:'+['#7B68EE','#49ccf9','#ff7fab','#ffba00','#1bbc9c','#e8636b'][spi % 6]"
+                    <span class="cum-row__space-ico" :style="'background:'+['#7B68EE','#49ccf9','#ff7fab','#ffba00','#1bbc9c','#e8636b'][spi % 6]"
                           x-text="(sp.name||'?').replace(/[^\p{L}\p{N}]/gu,'').charAt(0) || (sp.name||'?').charAt(0)"></span>
-                    <span class="cu-row__label" x-text="sp.name"></span>
-                    <button class="cu-viewbtn" @click.stop="loadClickupViews('space', sp.id, sp.name)" title="Views do space">
+                    <span class="cum-row__label" x-text="sp.name"></span>
+                    <button class="cum-row__view-btn" @click.stop="loadClickupViews('space', sp.id, sp.name)" title="Views do space">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     </button>
                   </div>
 
-                  <div x-show="clickup.expanded[sp.id]" x-transition.opacity style="padding-left:14px">
+                  <div x-show="clickup.expanded[sp.id]" x-transition.opacity class="cum-tree__nest">
                     <!-- folders -->
                     <template x-for="fo in sp.folders" :key="fo.id">
                       <div>
-                        <div class="cu-row cu-row--folder" @click="clickup.expanded[fo.id] = !clickup.expanded[fo.id]">
-                          <span class="cu-row__chev" :class="{ open: clickup.expanded[fo.id] }">
+                        <div class="cum-row" @click="clickup.expanded[fo.id] = !clickup.expanded[fo.id]">
+                          <span class="cum-row__chev" :class="{ 'is-open': clickup.expanded[fo.id] }">
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
                           </span>
-                          <span class="cu-folderico">
+                          <span class="cum-row__ico">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
                           </span>
-                          <span class="cu-row__label" x-text="fo.name"></span>
-                          <span class="cu-row__count" x-show="fo.task_count" x-text="fo.task_count"></span>
+                          <span class="cum-row__label" x-text="fo.name"></span>
+                          <span class="cum-row__count" x-show="fo.task_count" x-text="fo.task_count"></span>
                         </div>
-                        <div x-show="clickup.expanded[fo.id]" x-transition.opacity style="padding-left:14px">
+                        <div x-show="clickup.expanded[fo.id]" x-transition.opacity class="cum-tree__nest">
                           <template x-for="l in fo.lists" :key="l.id">
-                            <div class="cu-row cu-row--list" :class="{ 'is-active': clickup.selectedList && clickup.selectedList.id === l.id }" @click="openClickupList(l.id, l.name)">
-                              <span class="cu-row__chev leaf"></span>
-                              <span class="cu-listico">
+                            <div class="cum-row" :class="{ 'is-active': clickup.selectedList && clickup.selectedList.id === l.id }" @click="openClickupList(l.id, l.name)">
+                              <span class="cum-row__chev is-leaf"></span>
+                              <span class="cum-row__ico">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
                               </span>
-                              <span class="cu-row__label" x-text="l.name"></span>
-                              <span class="cu-row__count" x-show="l.task_count" x-text="l.task_count"></span>
+                              <span class="cum-row__label" x-text="l.name"></span>
+                              <span class="cum-row__count" x-show="l.task_count" x-text="l.task_count"></span>
                             </div>
                           </template>
                         </div>
@@ -6910,13 +6911,13 @@
                     </template>
                     <!-- folderless lists -->
                     <template x-for="l in sp.folderless_lists" :key="l.id">
-                      <div class="cu-row cu-row--list" :class="{ 'is-active': clickup.selectedList && clickup.selectedList.id === l.id }" @click="openClickupList(l.id, l.name)">
-                        <span class="cu-row__chev leaf"></span>
-                        <span class="cu-listico">
+                      <div class="cum-row" :class="{ 'is-active': clickup.selectedList && clickup.selectedList.id === l.id }" @click="openClickupList(l.id, l.name)">
+                        <span class="cum-row__chev is-leaf"></span>
+                        <span class="cum-row__ico">
                           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
                         </span>
-                        <span class="cu-row__label" x-text="l.name"></span>
-                        <span class="cu-row__count" x-show="l.task_count" x-text="l.task_count"></span>
+                        <span class="cum-row__label" x-text="l.name"></span>
+                        <span class="cum-row__count" x-show="l.task_count" x-text="l.task_count"></span>
                       </div>
                     </template>
                   </div>
@@ -6924,161 +6925,156 @@
               </template>
             </div>
 
-            <div class="cu-tree__foot" x-show="clickup.tree.counts">
+            <div class="cum-tree__foot" x-show="clickup.tree.counts">
               <span x-text="(clickup.tree.counts.spaces||0)+' spaces · '+(clickup.tree.counts.folders||0)+' folders · '+(clickup.tree.counts.lists||0)+' lists'"></span>
             </div>
           </aside>
 
-          <!-- ============ COLUNA 2: tasks da list selecionada ============ -->
-          <main class="cu-main">
+          <!-- ============ COLUNA 2: tasks da list selecionada (reusa cu-list da pagina Tarefas) ============ -->
+          <main class="cum-main">
             <!-- empty state -->
             <div x-show="!clickup.selectedList" class="cu-empty">
               <span class="cu-empty__icon">
-                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
               </span>
-              <div class="cu-empty__t">Nenhuma lista selecionada</div>
-              <div class="cu-empty__s">Escolha uma lista na árvore à esquerda para visualizar as tarefas espelhadas do ClickUp.</div>
+              <div class="cu-empty__title">Nenhuma lista selecionada</div>
+              <div class="cu-empty__desc">Escolha uma lista na árvore à esquerda para visualizar as tarefas espelhadas do ClickUp.</div>
             </div>
 
             <div x-show="clickup.selectedList" style="display:flex;flex-direction:column;flex:1;min-height:0">
               <!-- list header -->
-              <div class="cu-main__head">
-                <span class="cu-main__icon">
+              <div class="cum-main__head">
+                <span class="cum-main__icon">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
                 </span>
-                <span class="cu-main__title" x-text="clickup.selectedList?.name"></span>
-                <span class="cu-pill-count" x-text="clickup.tasks.length + (clickup.tasks.length === 1 ? ' tarefa' : ' tarefas')"></span>
-                <button class="cu-btn" style="margin-left:auto" @click="loadClickupViews('list', clickup.selectedList.id, clickup.selectedList.name)">
+                <span class="cum-main__title" x-text="clickup.selectedList?.name"></span>
+                <span class="cum-main__count" x-text="clickup.tasks.length + (clickup.tasks.length === 1 ? ' tarefa' : ' tarefas')"></span>
+                <button class="cum-btn" style="margin-left:auto" @click="loadClickupViews('list', clickup.selectedList.id, clickup.selectedList.name)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                   Views
                 </button>
               </div>
 
-              <!-- skeleton de tarefas -->
-              <div x-show="clickup.loading">
-                <template x-for="i in 8" :key="i">
-                  <div class="cu-sk-row">
-                    <div class="cu-sk" style="width:16px;height:16px;border-radius:5px"></div>
-                    <div class="cu-sk" :style="'height:12px;flex:1;max-width:'+(180+(i*23)%160)+'px'"></div>
-                    <div class="cu-sk" style="width:84px;height:22px;border-radius:20px;margin-left:auto"></div>
-                    <div class="cu-sk" style="width:26px;height:26px;border-radius:50%"></div>
-                  </div>
-                </template>
-              </div>
+              <div class="cum-main__body">
+                <!-- skeleton de tarefas -->
+                <div x-show="clickup.loading">
+                  <template x-for="i in 8" :key="i">
+                    <div class="cum-skel-row">
+                      <div class="cum-skel" style="width:16px;height:16px"></div>
+                      <div class="cum-skel" :style="'height:12px;flex:1;max-width:'+(180+(i*23)%160)+'px'"></div>
+                      <div class="cum-skel" style="width:84px;height:22px;border-radius:20px;margin-left:auto"></div>
+                      <div class="cum-skel" style="width:26px;height:26px;border-radius:50%"></div>
+                    </div>
+                  </template>
+                </div>
 
-              <!-- task table -->
-              <div class="cu-tablewrap" x-show="!clickup.loading" style="overflow-y:auto;flex:1">
-                <table class="cu-tbl">
-                  <thead>
-                    <tr>
-                      <th>Tarefa</th>
-                      <th>Status</th>
-                      <th>Responsáveis</th>
-                      <th>Prioridade</th>
-                      <th>Tags</th>
-                      <th>Prazo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template x-for="t in clickup.tasks" :key="t.clickup_task_id">
-                      <tr class="cu-trow" @click="openClickupTask(t.clickup_task_id)">
-                        <!-- nome -->
-                        <td>
-                          <div class="cu-taskname">
-                            <span class="cu-taskname__check">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/></svg>
-                            </span>
-                            <span class="cu-taskname__txt" x-text="t.name"></span>
-                          </div>
-                        </td>
-                        <!-- status pill -->
-                        <td>
-                          <span class="cu-status" x-show="t.status && t.status.status"
-                                :style="'background:'+((t.status&&t.status.color)||'#9aa1b2')+'1f;color:'+((t.status&&t.status.color)||'#62687a')">
-                            <span class="cu-status__dot" :style="'background:'+((t.status&&t.status.color)||'#9aa1b2')"></span>
-                            <span x-text="t.status && t.status.status"></span>
-                          </span>
-                          <span class="cu-status cu-status--none" x-show="!(t.status && t.status.status)">—</span>
-                        </td>
-                        <!-- assignees -->
-                        <td>
-                          <div class="cu-avs">
-                            <template x-for="(a, ai) in (t.assignees||[]).slice(0,4)" :key="a.user_id || a.username || ai">
-                              <template x-if="a.profile_picture">
-                                <img class="cu-av" :src="a.profile_picture" :title="a.username" referrerpolicy="no-referrer">
-                              </template>
-                            </template>
-                            <template x-for="(a, ai) in (t.assignees||[]).slice(0,4)" :key="'i'+(a.user_id || a.username || ai)">
-                              <template x-if="!a.profile_picture">
-                                <span class="cu-av cu-av--ini" :title="a.username" :style="'background:'+(a.color||'#7B68EE')"
-                                      x-text="a.initials || (a.username||'?').charAt(0).toUpperCase()"></span>
-                              </template>
-                            </template>
-                            <span class="cu-dash" x-show="!(t.assignees||[]).length">—</span>
-                          </div>
-                        </td>
-                        <!-- prioridade -->
-                        <td>
-                          <span class="cu-prio" x-show="t.priority && t.priority.priority"
-                                :class="'cu-prio--'+((t.priority && t.priority.priority)||'normal')">
-                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3v18M5 4h11l-2 3 2 3H5"/></svg>
-                            <span x-text="t.priority && t.priority.priority"></span>
-                          </span>
-                          <span class="cu-dash" x-show="!(t.priority && t.priority.priority)">—</span>
-                        </td>
-                        <!-- tags -->
-                        <td>
-                          <template x-for="tag in (t.tags||[]).slice(0,3)" :key="tag">
-                            <span class="cu-tag" x-text="tag"></span>
-                          </template>
-                          <span class="cu-dash" x-show="!(t.tags||[]).length">—</span>
-                        </td>
-                        <!-- prazo -->
-                        <td>
-                          <span class="cu-due" x-show="t.due_date_ms"
-                                :class="{ 'cu-due--soon': t.due_date_ms && (+t.due_date_ms - Date.now()) < 86400000 }">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                            <span x-text="t.due_date_ms ? new Date(+t.due_date_ms).toLocaleDateString('pt-BR', {day:'2-digit', month:'short'}) : ''"></span>
-                          </span>
-                          <span class="cu-dash" x-show="!t.due_date_ms">—</span>
-                        </td>
+                <!-- task table (cu-list = mesma tabela da pagina Tarefas) -->
+                <div class="cu-list" x-show="!clickup.loading">
+                  <div class="cu-list__wrap">
+                    <table style="width:100%;border-collapse:collapse;table-layout:fixed">
+                      <colgroup class="cu-list__colgroup"><col style="width:36%"><col style="width:14%"><col style="width:14%"><col style="width:12%"><col style="width:14%"><col style="width:10%"></colgroup>
+                      <tr style="border-bottom:1px solid var(--border)">
+                        <th class="cu-list__th">Tarefa</th>
+                        <th class="cu-list__th">Status</th>
+                        <th class="cu-list__th">Responsáveis</th>
+                        <th class="cu-list__th">Prioridade</th>
+                        <th class="cu-list__th">Tags</th>
+                        <th class="cu-list__th">Prazo</th>
                       </tr>
-                    </template>
-                    <tr x-show="!clickup.loading && !clickup.tasks.length">
-                      <td colspan="6">
-                        <div class="cu-empty" style="padding:48px 24px">
-                          <span class="cu-empty__icon" style="width:48px;height:48px;border-radius:12px">
-                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                          </span>
-                          <div class="cu-empty__t">Lista vazia</div>
-                          <div class="cu-empty__s">Nenhuma tarefa espelhada nesta lista.</div>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                      <template x-for="t in clickup.tasks" :key="t.clickup_task_id">
+                        <tr class="cu-list__row" @click="openClickupTask(t.clickup_task_id)">
+                          <!-- nome -->
+                          <td class="cu-list__td cu-list__td--name">
+                            <div class="cu-list__td--name-inner">
+                              <span class="cu-list__status-dot" :style="'background:'+((t.status&&t.status.color)||'#cbd5e1')"></span>
+                              <span class="cu-list__title" x-text="t.name"></span>
+                            </div>
+                          </td>
+                          <!-- status pill -->
+                          <td class="cu-list__td">
+                            <span class="cum-status" x-show="t.status && t.status.status"
+                                  :style="'background:'+((t.status&&t.status.color)||'#9aa1b2')+'1f;color:'+((t.status&&t.status.color)||'#62687a')">
+                              <span class="cum-status__dot" :style="'background:'+((t.status&&t.status.color)||'#9aa1b2')"></span>
+                              <span x-text="t.status && t.status.status"></span>
+                            </span>
+                            <span class="cum-status cum-status--none" x-show="!(t.status && t.status.status)">—</span>
+                          </td>
+                          <!-- assignees -->
+                          <td class="cu-list__td">
+                            <div class="cum-avs">
+                              <template x-for="(a, ai) in (t.assignees||[]).slice(0,4)" :key="a.user_id || a.username || ai">
+                                <template x-if="a.profile_picture">
+                                  <img class="cum-av" :src="a.profile_picture" :title="a.username" referrerpolicy="no-referrer">
+                                </template>
+                              </template>
+                              <template x-for="(a, ai) in (t.assignees||[]).slice(0,4)" :key="'i'+(a.user_id || a.username || ai)">
+                                <template x-if="!a.profile_picture">
+                                  <span class="cum-av" :title="a.username" :style="'background:'+(a.color||'#7B68EE')"
+                                        x-text="a.initials || (a.username||'?').charAt(0).toUpperCase()"></span>
+                                </template>
+                              </template>
+                              <span class="cum-dash" x-show="!(t.assignees||[]).length">—</span>
+                            </div>
+                          </td>
+                          <!-- prioridade -->
+                          <td class="cu-list__td">
+                            <span class="cum-prio" x-show="t.priority && t.priority.priority"
+                                  :class="'cum-prio--'+((t.priority && t.priority.priority)||'normal')">
+                              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3v18M5 4h11l-2 3 2 3H5"/></svg>
+                              <span x-text="t.priority && t.priority.priority"></span>
+                            </span>
+                            <span class="cum-dash" x-show="!(t.priority && t.priority.priority)">—</span>
+                          </td>
+                          <!-- tags -->
+                          <td class="cu-list__td">
+                            <template x-for="tag in (t.tags||[]).slice(0,3)" :key="tag">
+                              <span class="task-tag" x-text="tag"></span>
+                            </template>
+                            <span class="cum-dash" x-show="!(t.tags||[]).length">—</span>
+                          </td>
+                          <!-- prazo -->
+                          <td class="cu-list__td">
+                            <span class="cum-due" x-show="t.due_date_ms"
+                                  :class="{ 'cum-due--soon': t.due_date_ms && (+t.due_date_ms - Date.now()) < 86400000 }">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                              <span x-text="t.due_date_ms ? new Date(+t.due_date_ms).toLocaleDateString('pt-BR', {day:'2-digit', month:'short'}) : ''"></span>
+                            </span>
+                            <span class="cum-dash" x-show="!t.due_date_ms">—</span>
+                          </td>
+                        </tr>
+                      </template>
+                    </table>
+                  </div>
+                  <div x-show="!clickup.loading && !clickup.tasks.length" class="cu-empty" style="padding:48px 24px">
+                    <span class="cu-empty__icon" style="width:48px;height:48px">
+                      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                    </span>
+                    <div class="cu-empty__title">Lista vazia</div>
+                    <div class="cu-empty__desc">Nenhuma tarefa espelhada nesta lista.</div>
+                  </div>
+                </div>
               </div>
             </div>
           </main>
 
           <!-- ============ COLUNA 3: detalhe da task OU views ============ -->
-          <aside class="cu-detail" x-show="clickup.selectedTask || clickup.views.length" x-cloak x-transition.opacity>
+          <aside class="cum-detail" x-show="clickup.selectedTask || clickup.views.length" x-cloak x-transition.opacity>
 
             <!-- ===== VIEWS ===== -->
             <div x-show="clickup.views.length && !clickup.selectedTask" style="display:flex;flex-direction:column;min-height:0;flex:1">
-              <div class="cu-detail__head">
+              <div class="cu-detail__head" style="display:flex;align-items:flex-start;gap:10px;padding:16px;border-bottom:1px solid #eef0f3">
                 <div style="flex:1">
-                  <div class="cu-sec__h" style="margin:0 0 2px">Views</div>
-                  <div class="cu-detail__title" style="font-size:15px" x-text="clickup.viewsParentName||''"></div>
+                  <div class="cum-sec__h" style="margin:0 0 2px">Views</div>
+                  <div class="cum-detail__title" style="font-size:15px" x-text="clickup.viewsParentName||''"></div>
                 </div>
-                <button class="cu-iconbtn" @click="clickup.views=[]" title="Fechar">
+                <button class="cum-icon-btn" @click="clickup.views=[]" title="Fechar">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
               </div>
-              <div class="cu-detail__body" style="padding-top:10px">
+              <div class="cum-detail__body" style="padding-top:10px">
                 <template x-for="v in clickup.views" :key="v.clickup_view_id">
-                  <div class="cu-view">
-                    <span class="cu-view__ico">
+                  <div class="cum-view">
+                    <span class="cum-view__ico">
                       <template x-if="v.type === 'board'">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>
                       </template>
@@ -7095,9 +7091,9 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
                       </template>
                     </span>
-                    <span class="cu-view__name" x-text="v.name"></span>
-                    <span class="cu-view__type" x-text="(v.type||'').replace('_',' ')"></span>
-                    <span x-show="v.protected" title="Protegida" style="color:var(--cu-text-3);display:flex">
+                    <span class="cum-view__name" x-text="v.name"></span>
+                    <span class="cum-view__type" x-text="(v.type||'').replace('_',' ')"></span>
+                    <span x-show="v.protected" title="Protegida" style="color:#94a3b8;display:flex">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                     </span>
                   </div>
@@ -7107,51 +7103,51 @@
 
             <!-- ===== TASK DETAIL ===== -->
             <div x-show="clickup.selectedTask" x-cloak style="display:flex;flex-direction:column;min-height:0;flex:1">
-              <div class="cu-detail__head">
-                <span class="cu-main__icon" style="width:24px;height:24px;border-radius:6px;margin-top:1px">
+              <div class="cum-detail__head">
+                <span class="cum-main__icon" style="width:24px;height:24px;border-radius:6px;margin-top:1px">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L20 6"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                 </span>
-                <span class="cu-detail__title" x-text="clickup.selectedTask?.name"></span>
-                <a class="cu-iconbtn" :href="clickup.selectedTask?.url" target="_blank" rel="noopener noreferrer" x-show="clickup.selectedTask?.url" title="Abrir no ClickUp" style="color:var(--cu-purple)">
+                <span class="cum-detail__title" x-text="clickup.selectedTask?.name"></span>
+                <a class="cum-icon-btn" :href="clickup.selectedTask?.url" target="_blank" rel="noopener noreferrer" x-show="clickup.selectedTask?.url" title="Abrir no ClickUp" style="color:#5b4bd6">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 </a>
-                <button class="cu-iconbtn" @click="clickup.selectedTask=null" title="Fechar">
+                <button class="cum-icon-btn" @click="clickup.selectedTask=null" title="Fechar">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
               </div>
 
-              <div class="cu-detail__body">
+              <div class="cum-detail__body">
                 <!-- status + priority meta -->
-                <div class="cu-meta">
-                  <span class="cu-status" x-show="clickup.selectedTask?.status && clickup.selectedTask.status.status"
+                <div class="cum-meta">
+                  <span class="cum-status" x-show="clickup.selectedTask?.status && clickup.selectedTask.status.status"
                         :style="'background:'+((clickup.selectedTask?.status&&clickup.selectedTask.status.color)||'#9aa1b2')+'1f;color:'+((clickup.selectedTask?.status&&clickup.selectedTask.status.color)||'#62687a')">
-                    <span class="cu-status__dot" :style="'background:'+((clickup.selectedTask?.status&&clickup.selectedTask.status.color)||'#9aa1b2')"></span>
+                    <span class="cum-status__dot" :style="'background:'+((clickup.selectedTask?.status&&clickup.selectedTask.status.color)||'#9aa1b2')"></span>
                     <span x-text="clickup.selectedTask?.status && clickup.selectedTask.status.status"></span>
                   </span>
-                  <span class="cu-prio" x-show="clickup.selectedTask?.priority && clickup.selectedTask.priority.priority"
-                        :class="'cu-prio--'+((clickup.selectedTask?.priority && clickup.selectedTask.priority.priority)||'normal')">
+                  <span class="cum-prio" x-show="clickup.selectedTask?.priority && clickup.selectedTask.priority.priority"
+                        :class="'cum-prio--'+((clickup.selectedTask?.priority && clickup.selectedTask.priority.priority)||'normal')">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3v18M5 4h11l-2 3 2 3H5"/></svg>
                     <span x-text="clickup.selectedTask?.priority && clickup.selectedTask.priority.priority"></span>
                   </span>
                 </div>
 
                 <!-- descrição -->
-                <div class="cu-sec" x-show="clickup.selectedTask?.text_content || clickup.selectedTask?.description">
-                  <div class="cu-sec__h">
+                <div class="cum-sec" x-show="clickup.selectedTask?.text_content || clickup.selectedTask?.description">
+                  <div class="cum-sec__h">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
                     Descrição
                   </div>
-                  <div class="cu-desc" x-text="clickup.selectedTask?.text_content || clickup.selectedTask?.description"></div>
+                  <div class="cum-desc" x-text="clickup.selectedTask?.text_content || clickup.selectedTask?.description"></div>
                 </div>
 
                 <!-- subtasks -->
-                <div class="cu-sec" x-show="(clickup.selectedTask?.subtasks||[]).length">
-                  <div class="cu-sec__h">
+                <div class="cum-sec" x-show="(clickup.selectedTask?.subtasks||[]).length">
+                  <div class="cum-sec__h">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                     Subtarefas (<span x-text="(clickup.selectedTask?.subtasks||[]).length"></span>)
                   </div>
                   <template x-for="st in (clickup.selectedTask?.subtasks||[])" :key="st.clickup_task_id">
-                    <div class="cu-sub" @click="openClickupTask(st.clickup_task_id)">
+                    <div class="cum-sub" @click="openClickupTask(st.clickup_task_id)">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
                       <span x-text="st.name"></span>
                     </div>
@@ -7160,17 +7156,17 @@
 
                 <!-- checklists com barra de progresso -->
                 <template x-for="cl in (clickup.selectedTask?.checklists||[])" :key="cl.clickup_checklist_id">
-                  <div class="cu-sec">
-                    <div class="cu-sec__h">
+                  <div class="cum-sec">
+                    <div class="cum-sec__h">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                       <span x-text="cl.name"></span>
-                      <span style="margin-left:auto;color:var(--cu-text-2)"><span x-text="(cl.resolved_count||0)"></span>/<span x-text="(cl.resolved_count||0)+(cl.unresolved_count||0)"></span></span>
+                      <span style="margin-left:auto;color:#94a3b8"><span x-text="(cl.resolved_count||0)"></span>/<span x-text="(cl.resolved_count||0)+(cl.unresolved_count||0)"></span></span>
                     </div>
-                    <div class="cu-prog">
-                      <div class="cu-prog__bar" :style="'width:'+( ((cl.resolved_count||0)+(cl.unresolved_count||0)) ? Math.round((cl.resolved_count||0)/((cl.resolved_count||0)+(cl.unresolved_count||0))*100) : 0 )+'%'"></div>
+                    <div class="cum-progress">
+                      <div class="cum-progress__bar" :style="'width:'+( ((cl.resolved_count||0)+(cl.unresolved_count||0)) ? Math.round((cl.resolved_count||0)/((cl.resolved_count||0)+(cl.unresolved_count||0))*100) : 0 )+'%'"></div>
                     </div>
                     <template x-for="it in (cl.items||[])" :key="it.clickup_checklist_item_id">
-                      <div class="cu-chk" :class="it.resolved ? 'cu-chk--done' : 'cu-chk--todo'">
+                      <div class="cum-chk" :class="it.resolved ? 'cum-chk--done' : 'cum-chk--todo'">
                         <template x-if="it.resolved">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12 11 14.5 15.5 9.5"/></svg>
                         </template>
@@ -7184,27 +7180,27 @@
                 </template>
 
                 <!-- relações -->
-                <div class="cu-sec" x-show="(clickup.selectedTask?.dependencies||[]).length || (clickup.selectedTask?.linked_tasks||[]).length">
-                  <div class="cu-sec__h">
+                <div class="cum-sec" x-show="(clickup.selectedTask?.dependencies||[]).length || (clickup.selectedTask?.linked_tasks||[]).length">
+                  <div class="cum-sec__h">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>
                     Relações
                   </div>
-                  <span class="cu-rel" x-show="(clickup.selectedTask?.dependencies||[]).length">
+                  <span class="cum-rel" x-show="(clickup.selectedTask?.dependencies||[]).length">
                     Dependências <b x-text="(clickup.selectedTask?.dependencies||[]).length"></b>
                   </span>
-                  <span class="cu-rel" x-show="(clickup.selectedTask?.linked_tasks||[]).length">
+                  <span class="cum-rel" x-show="(clickup.selectedTask?.linked_tasks||[]).length">
                     Vinculadas <b x-text="(clickup.selectedTask?.linked_tasks||[]).length"></b>
                   </span>
                 </div>
 
                 <!-- anexos -->
-                <div class="cu-sec" x-show="(clickup.selectedTask?.attachments||[]).length">
-                  <div class="cu-sec__h">
+                <div class="cum-sec" x-show="(clickup.selectedTask?.attachments||[]).length">
+                  <div class="cum-sec__h">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.4 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
                     Anexos (<span x-text="(clickup.selectedTask?.attachments||[]).length"></span>)
                   </div>
                   <template x-for="at in (clickup.selectedTask?.attachments||[])" :key="at.clickup_attachment_id">
-                    <a class="cu-attach" :href="at.url" target="_blank" rel="noopener noreferrer">
+                    <a class="cum-attach" :href="at.url" target="_blank" rel="noopener noreferrer">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                       <span x-text="at.title"></span>
                     </a>
@@ -7212,17 +7208,17 @@
                 </div>
 
                 <!-- comentários -->
-                <div class="cu-sec" x-show="(clickup.selectedTask?.comments||[]).length">
-                  <div class="cu-sec__h">
+                <div class="cum-sec" x-show="(clickup.selectedTask?.comments||[]).length">
+                  <div class="cum-sec__h">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5a8.38 8.38 0 0 1-9 8.37 8.5 8.5 0 0 1-3.8-.9L3 20l1.9-4.1A8.38 8.38 0 0 1 3.5 11.5 8.5 8.5 0 0 1 12 3a8.38 8.38 0 0 1 9 8.5z"/></svg>
                     Comentários (<span x-text="(clickup.selectedTask?.comments||[]).length"></span>)
                   </div>
                   <template x-for="cm in (clickup.selectedTask?.comments||[])" :key="cm.clickup_comment_id">
-                    <div class="cu-cmt">
-                      <span class="cu-cmt__av" x-text="((cm.author && cm.author.username) || 'C').charAt(0).toUpperCase()"></span>
-                      <div class="cu-cmt__body">
-                        <div class="cu-cmt__name" x-text="(cm.author && cm.author.username) || 'ClickUp'"></div>
-                        <div class="cu-cmt__txt" x-text="cm.comment_text"></div>
+                    <div class="cum-cmt">
+                      <span class="cum-cmt__av" x-text="((cm.author && cm.author.username) || 'C').charAt(0).toUpperCase()"></span>
+                      <div>
+                        <div class="cum-cmt__name" x-text="(cm.author && cm.author.username) || 'ClickUp'"></div>
+                        <div class="cum-cmt__txt" x-text="cm.comment_text"></div>
                       </div>
                     </div>
                   </template>
@@ -13878,7 +13874,7 @@
   <script src="12-APP-data.js?v=73"></script>
   <script src="13-APP-photos.js?v=73"></script>
   <script src="19-APP-welcome-flow.js?v=20260314b"></script>
-  <script src="11-APP-app.js?v=281"></script>
+  <script src="11-APP-app.js?v=282"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
   <!-- Operon Editor (BlockNote) -->
   <link rel="stylesheet" href="operon-editor.css?v=1">
