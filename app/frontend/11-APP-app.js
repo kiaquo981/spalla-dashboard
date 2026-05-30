@@ -7273,6 +7273,87 @@ function operon() {
       });
     },
 
+    // ===================== CLICKUP MIRROR EXPLORER =====================
+    clickup: {
+      tree: { spaces: [], counts: {} },
+      expanded: {},
+      selectedList: null,
+      tasks: [],
+      selectedTask: null,
+      views: [],
+      viewsParentName: '',
+      loading: false,
+      error: '',
+    },
+
+    async _clickupFetch(path) {
+      const token = localStorage.getItem('spalla_access_token');
+      const r = await fetch(`${CONFIG.API_BASE}${path}`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!r.ok) {
+        const body = await r.text().catch(() => '');
+        throw new Error(`${r.status} ${body.slice(0, 200)}`);
+      }
+      return r.json();
+    },
+
+    async loadClickupTree() {
+      this.clickup.loading = true;
+      this.clickup.error = '';
+      try {
+        const d = await this._clickupFetch('/api/clickup/mirror/tree');
+        this.clickup.tree = d;
+      } catch (e) {
+        this.clickup.error = 'Falha ao carregar árvore: ' + e.message;
+      } finally {
+        this.clickup.loading = false;
+      }
+    },
+
+    async openClickupList(listId, listName) {
+      this.clickup.selectedList = { id: listId, name: listName };
+      this.clickup.selectedTask = null;
+      this.clickup.views = [];
+      this.clickup.loading = true;
+      this.clickup.error = '';
+      try {
+        const d = await this._clickupFetch(
+          `/api/clickup/mirror/tasks?list_id=${encodeURIComponent(listId)}&page_size=200`);
+        this.clickup.tasks = d.tasks || [];
+      } catch (e) {
+        this.clickup.error = 'Falha ao carregar tarefas: ' + e.message;
+        this.clickup.tasks = [];
+      } finally {
+        this.clickup.loading = false;
+      }
+    },
+
+    async openClickupTask(taskId) {
+      this.clickup.views = [];
+      this.clickup.loading = true;
+      try {
+        this.clickup.selectedTask = await this._clickupFetch(
+          `/api/clickup/mirror/task/${encodeURIComponent(taskId)}`);
+      } catch (e) {
+        this.clickup.error = 'Falha ao carregar tarefa: ' + e.message;
+      } finally {
+        this.clickup.loading = false;
+      }
+    },
+
+    async loadClickupViews(parentType, parentId, parentName) {
+      this.clickup.selectedTask = null;
+      this.clickup.viewsParentName = parentName || '';
+      try {
+        const d = await this._clickupFetch(
+          `/api/clickup/mirror/views?parent_type=${parentType}&parent_id=${encodeURIComponent(parentId)}`);
+        this.clickup.views = d.views || [];
+      } catch (e) {
+        this.clickup.error = 'Falha ao carregar views: ' + e.message;
+      }
+    },
+
     navigate(page) {
       // Stop WhatsApp polling when leaving WhatsApp page
       if (this.ui.page === 'whatsapp' && page !== 'whatsapp') {
