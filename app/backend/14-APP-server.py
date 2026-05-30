@@ -3210,7 +3210,6 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             return
         self._send_json(rows[0])
 
-<<<<<<< HEAD
     # ===== CLICKUP MIRROR EXPLORER (frontend, JWT-gated read) =====
     def _mirror_auth_ok(self):
         """Any logged-in Spalla user (JWT or API key) may read the mirror."""
@@ -3285,7 +3284,7 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json(get_views(pt, pid, supa_fn=supabase_request))
         except Exception as e:
             self._send_json({'error': f'mirror views failed: {e}'}, 500)
-=======
+
     def _handle_clickup_admin_register_webhook(self):
         """POST /api/clickup/admin/register-webhook — (re)register the ClickUp webhook.
 
@@ -3450,7 +3449,6 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             print(f'[Cron] clickup-reconcile exception: {e}')
             self._send_json({'error': 'exception', 'reason': str(e)}, 500)
->>>>>>> upstream/main
 
     # ===== CLICKUP SYNC SUBTASKS =====
     def _handle_clickup_sync_subtasks(self):
