@@ -163,7 +163,8 @@ class ClickUpClient:
 
         `include_attachments=True` makes ClickUp return the `attachments[]` array
         — the BULK list endpoint (`/list/{id}/task`) does NOT include attachments,
-        so the webhook path (E1) MUST use this to mirror anexos.
+        so the webhook path (E1) MUST use this to mirror anexos. Reconcile/bootstrap
+        use the bulk endpoint and therefore never populate attachments.
         """
         return self._get(
             f"/task/{task_id}",
@@ -174,15 +175,16 @@ class ClickUpClient:
         )
 
     def get_list(self, list_id):
-        """GET a single list (returns space + folder context). E1 list* events."""
+        """GET a single list (returns space + folder context). Used by E1 webhook
+        list* events to resolve space_id/folder_id before upsert."""
         return self._get(f"/list/{list_id}")
 
     def get_folder(self, folder_id):
-        """GET a single folder (returns space context). E1 folder* events."""
+        """GET a single folder (returns space context). Used by E1 webhook folder* events."""
         return self._get(f"/folder/{folder_id}")
 
     def get_space(self, space_id):
-        """GET a single space. E1 space* events."""
+        """GET a single space. Used by E1 webhook space* events."""
         return self._get(f"/space/{space_id}")
 
     def list_comments(self, task_id):

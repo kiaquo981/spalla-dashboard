@@ -134,6 +134,12 @@ CHATWOOT_WEBHOOK_SECRET = os.environ.get('CHATWOOT_WEBHOOK_SECRET', '')  # HMAC 
 EVOLUTION_WEBHOOK_SECRET = os.environ.get('EVOLUTION_WEBHOOK_SECRET', '')  # Evolution API webhook apikey
 WA_RATE_LIMIT_PER_MINUTE = int(os.environ.get('WA_RATE_LIMIT_PER_MINUTE', '30'))
 
+# ===== CLICKUP MIRROR — E1 webhook / E3 reconcile =====
+CLICKUP_WEBHOOK_SECRET = os.environ.get('CLICKUP_WEBHOOK_SECRET', '')  # HMAC-SHA256 of raw body (X-Signature)
+PUBLIC_BASE_URL = os.environ.get(
+    'PUBLIC_BASE_URL', 'https://web-production-2cde5.up.railway.app'
+)  # public base for webhook registration
+
 # ===== JWT AUTH CONFIG =====
 JWT_SECRET = os.environ.get('JWT_SECRET')
 if not JWT_SECRET:
@@ -2906,63 +2912,44 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
 
     # ===== CLICKUP WEBHOOK HANDLER =====
     def _handle_clickup_webhook(self):
-        """POST /api/clickup/webhook — Receive ClickUp webhook events"""
+        """POST /api/clickup/webhook — Receive ClickUp webhook events (E1).
+
+        HMAC-SHA256 verify (X-Signature over RAW body) → dedupe via
+        god_task_activity_log.event_id → dispatch to clickup_webhook. Task events
+        re-fetch the full task and run apply_task_snapshot(source='webhook') — the
+        same idempotent applier as bootstrap/reconcile. Mirrors god_clickup_* (the
+        canonical mirror), NOT the legacy god_tasks.
+        """
+        # 1. Read RAW bytes first — HMAC must be computed over the exact payload.
+        raw = self._read_body()
+
+        from clickup_webhook import verify_signature, process_webhook_event  # noqa: E402
+
+        provided = self.headers.get('X-Signature', '') or self.headers.get('x-signature', '')
+        if not CLICKUP_WEBHOOK_SECRET:
+            self._send_json({'error': 'CLICKUP_WEBHOOK_SECRET not configured'}, 503)
+            return
+        if not verify_signature(raw, provided, CLICKUP_WEBHOOK_SECRET):
+            # 401 (not 200) so ClickUp surfaces the failure + we don't leak that
+            # the endpoint exists to unsigned callers.
+            print('[ClickUp webhook] SECURITY: invalid signature')
+            self._send_json({'error': 'invalid signature'}, 401)
+            return
+
         try:
-            body = self._read_json_body()
-            event = body.get('event', '')
-            task_data = body.get('task_data') or body.get('task') or {}
-            task_id = body.get('task_id') or task_data.get('id', '')
+            payload = json.loads(raw) if raw else {}
+        except Exception:
+            self._send_json({'error': 'invalid json'}, 400)
+            return
 
-            if not event or not task_id:
-                self._send_json({'ok': True, 'skipped': 'no event or task_id'})
-                return
-
-            # Find the matching god_task by operon_id
-            rows = supabase_request('GET', f'god_tasks?select=id,status,prioridade&operon_id=eq.{task_id}')
-            if not rows or not len(rows):
-                self._send_json({'ok': True, 'skipped': f'no god_task with operon_id={task_id}'})
-                return
-
-            god_task = rows[0]
-            update = {}
-
-            if event == 'taskStatusUpdated':
-                new_status = (body.get('history_items', [{}])[0].get('after', {}).get('status', '') or '').lower().strip()
-                status_map = {
-                    'to do': 'pendente', 'open': 'pendente', 'pendente': 'pendente',
-                    'in progress': 'em_andamento', 'em andamento': 'em_andamento',
-                    'review': 'em_revisao', 'em revisão': 'em_revisao', 'in review': 'em_revisao',
-                    'blocked': 'bloqueada', 'bloqueada': 'bloqueada',
-                    'on hold': 'pausada', 'pausada': 'pausada',
-                    'complete': 'concluida', 'done': 'concluida', 'closed': 'concluida',
-                    'cancelled': 'cancelada', 'cancelada': 'cancelada',
-                    'archived': 'arquivada', 'arquivada': 'arquivada',
-                }
-                mapped = status_map.get(new_status)
-                if mapped and mapped != god_task.get('status'):
-                    update['status'] = mapped
-
-            elif event == 'taskUpdated':
-                if task_data.get('name'):
-                    update['titulo'] = task_data['name']
-                if task_data.get('description'):
-                    update['descricao'] = task_data['description']
-
-            elif event == 'taskPriorityUpdated':
-                prio_map = {1: 'urgente', 2: 'alta', 3: 'normal', 4: 'baixa'}
-                new_prio = body.get('history_items', [{}])[0].get('after', {}).get('priority', {})
-                if isinstance(new_prio, dict):
-                    new_prio = new_prio.get('id', 3)
-                mapped = prio_map.get(int(new_prio), 'normal')
-                if mapped != god_task.get('prioridade'):
-                    update['prioridade'] = mapped
-
-            if update:
-                update['clickup_synced_at'] = datetime.now(timezone.utc).isoformat()
-                supabase_request('PATCH', f'god_tasks?id=eq.{god_task["id"]}', update)
-
-            self._send_json({'ok': True, 'event': event, 'updated_fields': list(update.keys())})
-
+        try:
+            from clickup_client import get_client  # noqa: E402
+            result = process_webhook_event(
+                payload,
+                supa_fn=supabase_request,
+                clickup_fn=get_client(),
+            )
+            self._send_json({'ok': True, **result})
         except Exception as e:
             self._send_json({'error': f'Webhook processing failed: {e}'}, 500)
 
@@ -3223,6 +3210,7 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             return
         self._send_json(rows[0])
 
+<<<<<<< HEAD
     # ===== CLICKUP MIRROR EXPLORER (frontend, JWT-gated read) =====
     def _mirror_auth_ok(self):
         """Any logged-in Spalla user (JWT or API key) may read the mirror."""
@@ -3297,6 +3285,172 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json(get_views(pt, pid, supa_fn=supabase_request))
         except Exception as e:
             self._send_json({'error': f'mirror views failed: {e}'}, 500)
+=======
+    def _handle_clickup_admin_register_webhook(self):
+        """POST /api/clickup/admin/register-webhook — (re)register the ClickUp webhook.
+
+        Generates a fresh secret, deletes any existing webhook pointing at our
+        PUBLIC_BASE_URL, registers a new one for ALL_EVENTS, and persists a row in
+        god_clickup_webhooks (secret stored hashed). Returns the plaintext secret
+        ONCE — operator must set it as CLICKUP_WEBHOOK_SECRET in env.
+
+        Auth: admin or integration role.
+        """
+        auth = check_auth_any(self.headers)
+        if not auth:
+            self._send_json({'error': 'Unauthorized'}, 401)
+            return
+        if auth.get('role') not in ('admin', 'integration'):
+            self._send_json({'error': 'admin or integration role required',
+                             'your_role': auth.get('role')}, 403)
+            return
+
+        import secrets as _secrets
+        import hashlib as _hashlib
+        from clickup_admin import register_webhook, delete_webhook, list_webhooks, ALL_EVENTS
+
+        team_id = os.environ.get('CLICKUP_TEAM_ID', '')
+        if not team_id:
+            self._send_json({'error': 'CLICKUP_TEAM_ID not configured'}, 500)
+            return
+
+        endpoint = f"{PUBLIC_BASE_URL}/api/clickup/webhook"
+        # Prefer the secret already in env: lets the operator set CLICKUP_WEBHOOK_SECRET
+        # and register in a SINGLE deploy (webhook validates immediately, no second
+        # redeploy). Falls back to generating one if env is empty.
+        use_env_secret = bool(CLICKUP_WEBHOOK_SECRET)
+        secret = CLICKUP_WEBHOOK_SECRET or _secrets.token_urlsafe(32)
+        try:
+            # Clean up stale webhooks pointing at us.
+            removed = []
+            for w in (list_webhooks(team_id) or []):
+                if (w.get('endpoint') or '').startswith(PUBLIC_BASE_URL):
+                    try:
+                        delete_webhook(w['id'])
+                        removed.append(w['id'])
+                    except Exception:
+                        pass
+            result = register_webhook(endpoint, secret, events=ALL_EVENTS, team_id=team_id)
+            new_id = result.get('id') or (result.get('webhook') or {}).get('id')
+            supabase_request('POST', 'god_clickup_webhooks?on_conflict=clickup_webhook_id', {
+                'clickup_webhook_id': str(new_id),
+                'team_id': str(team_id),
+                'endpoint_url': endpoint,
+                'events': ALL_EVENTS,
+                'secret_hash': _hashlib.sha256(secret.encode()).hexdigest(),
+                'status': 'active',
+            }, extra_prefer='resolution=merge-duplicates')
+            self._send_json({
+                'ok': True,
+                'webhook_id': new_id,
+                'endpoint': endpoint,
+                'removed_old': removed,
+                'secret_source': 'env' if use_env_secret else 'generated',
+                # Only echo the secret when WE generated it (operator still needs it).
+                'secret': None if use_env_secret else secret,
+                'action_required': (
+                    'CLICKUP_WEBHOOK_SECRET já configurado — webhook valida imediatamente'
+                    if use_env_secret else
+                    'set CLICKUP_WEBHOOK_SECRET to this secret in env and redeploy'
+                ),
+            })
+        except Exception as e:
+            self._send_json({'error': f'register-webhook failed: {e}'}, 500)
+
+    def _handle_clickup_admin_webhook_health(self):
+        """GET /api/clickup/admin/webhook-health — webhook + reconcile + bootstrap health."""
+        auth = check_auth_any(self.headers)
+        if not auth:
+            self._send_json({'error': 'Unauthorized'}, 401)
+            return
+        if auth.get('role') not in ('admin', 'integration'):
+            self._send_json({'error': 'admin or integration role required',
+                             'your_role': auth.get('role')}, 403)
+            return
+        out = {'webhook': None, 'reconcile': None, 'bootstrap': None,
+               'secret_configured': bool(CLICKUP_WEBHOOK_SECRET)}
+        try:
+            wh = supabase_request(
+                'GET', "god_clickup_webhooks?order=created_at.desc&limit=1&select=*")
+            if isinstance(wh, list) and wh:
+                w = wh[0]
+                last_evt = w.get('last_event_at')
+                secs = None
+                if last_evt:
+                    try:
+                        dt = datetime.fromisoformat(last_evt.replace('Z', '+00:00'))
+                        secs = int((datetime.now(timezone.utc) - dt).total_seconds())
+                    except Exception:
+                        pass
+                out['webhook'] = {
+                    'id': w.get('clickup_webhook_id'), 'status': w.get('status'),
+                    'endpoint_url': w.get('endpoint_url'),
+                    'last_event_at': last_evt, 'seconds_since_last_event': secs,
+                    'fail_count': w.get('fail_count'),
+                }
+            # last reconcile (any 'list' scope row)
+            rc = supabase_request(
+                'GET', "god_clickup_sync_state?scope=eq.list"
+                "&order=last_run_at.desc&limit=1&select=last_run_at,events_replayed,last_error")
+            if isinstance(rc, list) and rc:
+                out['reconcile'] = rc[0]
+            # last bootstrap
+            bs = supabase_request(
+                'GET', "god_clickup_sync_state?scope=eq.bootstrap"
+                "&order=last_run_at.desc&limit=1&select=scope_id,last_run_at,metadata")
+            if isinstance(bs, list) and bs:
+                b = bs[0]
+                meta = b.get('metadata') or {}
+                out['bootstrap'] = {'job_id': b.get('scope_id'),
+                                    'last_run_at': b.get('last_run_at'),
+                                    'outcome': meta.get('outcome'),
+                                    'counters': meta.get('counters')}
+            self._send_json(out)
+        except Exception as e:
+            self._send_json({'error': f'webhook-health failed: {e}'}, 500)
+
+    def _handle_cron_clickup_reconcile(self):
+        """POST /api/cron/clickup-reconcile — incremental catch-up + stuck recovery (E3).
+
+        Auth: header X-Cron-Secret == env CRON_SECRET.
+        Body opcional: {dry_run: bool, full: bool}.
+        Runs reconcile_all (watermark per list) then consume_stuck (resume orphan
+        bootstraps). Returns a combined summary.
+        """
+        provided = self.headers.get('X-Cron-Secret', '').strip()
+        if not CRON_SECRET or not hmac.compare_digest(provided, CRON_SECRET):
+            self._send_json({'error': 'Invalid cron secret'}, 401)
+            return
+        try:
+            body = {}
+            try:
+                body = json.loads(self._read_body() or '{}')
+            except Exception:
+                body = {}
+            dry_run = bool(body.get('dry_run', False))
+            full = bool(body.get('full', False))
+
+            from clickup_reconcile import reconcile_all, consume_stuck
+            from clickup_client import get_client
+
+            recon = reconcile_all(supa_fn=supabase_request, clickup_fn=get_client(),
+                                  dry_run=dry_run, full=full)
+
+            def _resume(job_id):
+                team_id = os.environ.get('CLICKUP_TEAM_ID', '')
+                threading.Thread(
+                    target=run_bootstrap,
+                    args=(team_id, False, 'full', job_id, supabase_request),
+                    kwargs={'resume': True}, daemon=False,
+                    name=f'resume-{job_id[:8]}').start()
+
+            stuck = consume_stuck(supa_fn=supabase_request, resume_fn=_resume,
+                                  dry_run=dry_run)
+            self._send_json({'ok': True, 'reconcile': recon, 'stuck': stuck})
+        except Exception as e:
+            print(f'[Cron] clickup-reconcile exception: {e}')
+            self._send_json({'error': 'exception', 'reason': str(e)}, 500)
+>>>>>>> upstream/main
 
     # ===== CLICKUP SYNC SUBTASKS =====
     def _handle_clickup_sync_subtasks(self):
@@ -4162,6 +4316,9 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         elif self.path.startswith('/api/clickup/admin/bootstrap-status'):
             # E0.S7 — bootstrap progress poll.
             self._handle_clickup_admin_bootstrap_status()
+        elif self.path == '/api/clickup/admin/webhook-health':
+            # E1/E3 — webhook + reconcile + bootstrap health snapshot.
+            self._handle_clickup_admin_webhook_health()
         # ===== Biblioteca =====
         elif self.path.startswith('/api/biblioteca'):
             self._handle_biblioteca_get()
@@ -4313,6 +4470,12 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         elif self.path.startswith('/api/clickup/admin/bootstrap-full'):
             # E0.S7 — async bootstrap; query params dry_run/scope handled in handler.
             self._handle_clickup_admin_bootstrap_full()
+        elif self.path == '/api/clickup/admin/register-webhook':
+            # E1 — (re)register ClickUp webhook + persist secret hash.
+            self._handle_clickup_admin_register_webhook()
+        elif self.path == '/api/cron/clickup-reconcile':
+            # E3 — incremental reconcile + stuck-bootstrap recovery (X-Cron-Secret).
+            self._handle_cron_clickup_reconcile()
         elif re.match(r'^/api/clickup/push/(.+)$', self.path):
             _m = re.match(r'^/api/clickup/push/(.+)$', self.path)
             self._handle_clickup_push(_m.group(1))
