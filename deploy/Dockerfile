@@ -22,6 +22,7 @@ COPY app/backend/clickup_bootstrap.py .
 COPY app/backend/clickup_admin.py .
 COPY app/backend/clickup_webhook.py .
 COPY app/backend/clickup_reconcile.py .
+COPY app/backend/clickup_mirror_read.py .
 
 # Copy AI patterns and evaluation scripts
 COPY ai/patterns/ ai/patterns/
