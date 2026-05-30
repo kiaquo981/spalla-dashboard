@@ -2318,8 +2318,8 @@
                   <div style="padding:10px 12px;background:var(--neutral-50);border-radius:8px;cursor:pointer" @click="openStatusEditModal(data.detail?.profile?.id)" title="Click pra atualizar">
                     <div style="font-size:11px;font-weight:600;color:var(--neutral-500);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">Contrato</div>
                     <div style="display:flex;align-items:center;gap:6px">
-                      <span x-show="data.detail?.profile?.contrato_assinado !== false" style="font-size:14px;font-weight:600;color:#16a34a">✓ Assinado</span>
-                      <span x-show="data.detail?.profile?.contrato_assinado === false" style="font-size:14px;font-weight:600;color:#dc2626">✗ Sem contrato</span>
+                      <span x-show="(data.detail?.finStatus?.contrato_assinado ?? data.detail?.profile?.contrato_assinado) !== false" style="font-size:14px;font-weight:600;color:#16a34a">✓ Assinado</span>
+                      <span x-show="(data.detail?.finStatus?.contrato_assinado ?? data.detail?.profile?.contrato_assinado) === false" style="font-size:14px;font-weight:600;color:#dc2626">✗ Sem contrato</span>
                     </div>
                   </div>
                   <!-- Status Financeiro -->
@@ -4138,7 +4138,7 @@
                 </div>
                 <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px">
                   <div style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;font-weight:700">Status</div>
-                  <div style="margin-top:10px"><span class="badge" :style="`background:${finStatusColor(data.detail?.profile?.status_financeiro)};color:#fff`" x-text="finStatusLabel(data.detail?.profile?.status_financeiro)"></span></div>
+                  <div style="margin-top:10px"><span class="badge" :style="`background:${finStatusColor(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)};color:#fff`" x-text="finStatusLabel(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)"></span></div>
                 </div>
                 <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px">
                   <div style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;font-weight:700">Último Pgto</div>
@@ -4155,30 +4155,30 @@
               <div class="fin-detail-status" x-show="!ui.finDetailLoading">
                 <div class="fin-detail-status__header">
                   <h3 style="margin:0;font-size:var(--text-lg)">Status Financeiro</h3>
-                  <span class="badge" :style="`background:${finStatusColor(data.detail?.profile?.status_financeiro)};color:#fff`"
-                        x-text="finStatusLabel(data.detail?.profile?.status_financeiro)"></span>
+                  <span class="badge" :style="`background:${finStatusColor(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)};color:#fff`"
+                        x-text="finStatusLabel(data.detail?.finStatus?.status_financeiro ?? data.detail?.profile?.status_financeiro)"></span>
                 </div>
                 <div class="fin-detail-status__grid" style="grid-template-columns:repeat(3, 1fr);gap:12px">
                   <div class="fin-detail-status__item">
                     <span class="fin-detail-status__label">Contrato</span>
-                    <span class="fin-detail-status__val" :style="`color:${data.detail?.profile?.contrato_assinado ? 'var(--success)' : 'var(--danger)'}`"
-                          x-text="data.detail?.profile?.contrato_assinado ? '✓ Assinado' + (data.detail?.profile?.data_contrato_assinado ? ' em ' + formatDate(data.detail.profile.data_contrato_assinado) : '') : '✗ Não assinado'"></span>
+                    <span class="fin-detail-status__val" :style="`color:${(data.detail?.finStatus?.contrato_assinado ?? data.detail?.profile?.contrato_assinado) ? 'var(--success)' : 'var(--danger)'}`"
+                          x-text="(data.detail?.finStatus?.contrato_assinado ?? data.detail?.profile?.contrato_assinado) ? '✓ Assinado' + ((data.detail?.finStatus?.data_contrato_assinado ?? data.detail?.profile?.data_contrato_assinado) ? ' em ' + formatDate(data.detail?.finStatus?.data_contrato_assinado ?? data.detail?.profile?.data_contrato_assinado) : '') : '✗ Não assinado'"></span>
                   </div>
                   <div class="fin-detail-status__item">
                     <span class="fin-detail-status__label">Valor do Contrato</span>
-                    <span class="fin-detail-status__val" x-text="data.detail?.profile?.valor_contrato ? formatCurrency(data.detail.profile.valor_contrato) : '—'"></span>
+                    <span class="fin-detail-status__val" x-text="(data.detail?.finStatus?.valor_contrato ?? data.detail?.profile?.valor_contrato) ? formatCurrency(data.detail?.finStatus?.valor_contrato ?? data.detail?.profile?.valor_contrato) : '—'"></span>
                   </div>
                   <div class="fin-detail-status__item">
                     <span class="fin-detail-status__label">Condição Acordada</span>
-                    <span class="fin-detail-status__val" x-text="data.detail?.profile?.condicao_acordada || '—'"></span>
+                    <span class="fin-detail-status__val" x-text="(data.detail?.finStatus?.condicao_acordada ?? data.detail?.profile?.condicao_acordada) || '—'"></span>
                   </div>
                   <div class="fin-detail-status__item">
                     <span class="fin-detail-status__label">Dia de Pagamento</span>
-                    <span class="fin-detail-status__val" x-text="data.detail?.profile?.dia_pagamento ? `Dia ${data.detail.profile.dia_pagamento}` : '—'"></span>
+                    <span class="fin-detail-status__val" x-text="(data.detail?.finStatus?.dia_pagamento ?? data.detail?.profile?.dia_pagamento) ? `Dia ${data.detail?.finStatus?.dia_pagamento ?? data.detail?.profile?.dia_pagamento}` : '—'"></span>
                   </div>
                   <div class="fin-detail-status__item">
                     <span class="fin-detail-status__label">1º Pagamento</span>
-                    <span class="fin-detail-status__val" x-text="data.detail?.profile?.data_primeiro_pagamento ? formatDate(data.detail.profile.data_primeiro_pagamento) : '—'"></span>
+                    <span class="fin-detail-status__val" x-text="(data.detail?.finStatus?.data_primeiro_pagamento ?? data.detail?.profile?.data_primeiro_pagamento) ? formatDate(data.detail?.finStatus?.data_primeiro_pagamento ?? data.detail?.profile?.data_primeiro_pagamento) : '—'"></span>
                   </div>
                   <div class="fin-detail-status__item">
                     <span class="fin-detail-status__label">Fase</span>
