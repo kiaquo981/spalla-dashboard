@@ -1498,6 +1498,12 @@ function operon() {
           contrato_assinado: fin.contrato_assinado,
           dia_pagamento: diaPgto || null,
           faturamento_atual: fin.faturamento_atual || null,
+          valor_contrato: fin.valor_contrato || null,
+          condicao_acordada: fin.condicao_acordada || null,
+          data_primeiro_pagamento: fin.data_primeiro_pagamento || null,
+          data_contrato_assinado: fin.data_contrato_assinado || null,
+          parcelas_total: fin.parcelas_total || null,
+          parcelas_pagas: fin.parcelas_pagas || null,
         };
         this.data.detail.finResumo = {
           total_pago: totalPago,
