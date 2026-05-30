@@ -66,6 +66,7 @@ class ClickUpClient:
     """
 
     BASE = 'https://api.clickup.com/api/v2'
+    BASE_V3 = 'https://api.clickup.com/api/v3'  # Docs vivem na v3 (base diferente)
 
     def __init__(self, token=None, team_id=None, bucket_rate=90, bucket_per=60):
         self.token = token or os.environ.get('CLICKUP_API_TOKEN', '')
@@ -241,6 +242,85 @@ class ClickUpClient:
         return self._get(
             f"/team/{team_id or self.team_id}/webhook"
         ).get('webhooks', [])
+
+    # ===== API v3 (Docs) =====
+    # Docs do ClickUp vivem na API v3, base diferente da v2. Mesmo token +
+    # mesmo token bucket + mesmo backoff; só muda a base URL. READ-ONLY.
+
+    def _get_v3(self, path, params=None, retries=3):
+        """GET na API v3 (READ-ONLY). Espelha _get mas com BASE_V3.
+
+        `workspace_id` na v3 == `team_id` na v2.
+        """
+        if retries < 1:
+            retries = 1
+        self.bucket.consume(1)
+        if params:
+            qs = '&'.join(
+                f"{k}={quote(str(v))}"
+                for k, v in params.items() if v is not None
+            )
+            url = f"{self.BASE_V3}{path}?{qs}" if qs else f"{self.BASE_V3}{path}"
+        else:
+            url = f"{self.BASE_V3}{path}"
+        for attempt in range(retries):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    headers={
+                        'Authorization': self.token,
+                        'Content-Type': 'application/json',
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                if e.code == 429:
+                    try:
+                        wait = int(e.headers.get('X-RateLimit-Reset', 60))
+                    except (TypeError, ValueError):
+                        wait = 60
+                    time.sleep(min(wait, 120))
+                    continue
+                if e.code >= 500 and attempt < retries - 1:
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
+            except (urllib.error.URLError, TimeoutError):
+                if attempt < retries - 1:
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
+
+    def list_docs(self, workspace_id=None, cursor=None, limit=100):
+        """List docs do workspace (GET /workspaces/{ws}/docs).
+
+        Retorna o dict cru {'docs': [...], 'next_cursor': '...'}. Pagina via
+        `cursor` (next_cursor da resposta anterior) — caller faz o loop até
+        next_cursor vazio. Filtra deleted/archived por padrão.
+        """
+        ws = workspace_id or self.team_id
+        params = {
+            'deleted': 'false',
+            'archived': 'false',
+            'limit': limit,
+        }
+        if cursor:
+            params['next_cursor'] = cursor
+        return self._get_v3(f"/workspaces/{ws}/docs", params)
+
+    def get_doc_pages(self, doc_id, workspace_id=None, content_format='text/md'):
+        """Páginas de um doc (GET /workspaces/{ws}/docs/{doc}/pages).
+
+        `max_page_depth=-1` traz a árvore inteira achatada. `content_format`
+        'text/md' devolve o conteúdo já em markdown. Retorna lista de páginas.
+        """
+        ws = workspace_id or self.team_id
+        res = self._get_v3(
+            f"/workspaces/{ws}/docs/{doc_id}/pages",
+            {'content_format': content_format, 'max_page_depth': -1},
+        )
+        return res if isinstance(res, list) else res.get('pages', [])
 
 
 # Singleton accessible via get_client()
