@@ -7290,6 +7290,13 @@ function operon() {
       viewsParentName: '',
       loading: false,
       error: '',
+      tab: 'tasks',
+      docs: [],
+      docsLoading: false,
+      docsLoaded: false,
+      activeDoc: null,
+      docPages: [],
+      docPagesLoading: false,
     },
 
     async _clickupFetch(path) {
@@ -7358,6 +7365,222 @@ function operon() {
       } catch (e) {
         this.clickup.error = 'Falha ao carregar views: ' + e.message;
       }
+    },
+
+    // ===== ClickUp Docs (workspace documents) — PostgREST direto via supabase-js =====
+    clickupTab(tab) {
+      this.clickup.tab = tab;
+      if (tab === 'docs' && !this.clickup.docsLoaded) this.loadClickupDocs();
+    },
+
+    async loadClickupDocs() {
+      this.clickup.docsLoading = true;
+      this.clickup.error = '';
+      try {
+        const client = sb || await initSupabase();
+        sb = client;
+        const { data, error } = await client
+          .from('god_clickup_docs')
+          .select('clickup_doc_id,name,parent_id,parent_type,page_count,date_updated')
+          .eq('deleted', false)
+          .order('name');
+        if (error) throw error;
+        this.clickup.docs = data || [];
+        this.clickup.docsLoaded = true;
+      } catch (e) {
+        this.clickup.error = 'Falha ao carregar documentos: ' + e.message;
+        this.clickup.docs = [];
+      } finally {
+        this.clickup.docsLoading = false;
+      }
+    },
+
+    async openClickupDoc(docId) {
+      const doc = (this.clickup.docs || []).find(d => d.clickup_doc_id === docId) || { clickup_doc_id: docId };
+      this.clickup.activeDoc = doc;
+      this.clickup.docPages = [];
+      this.clickup.docPagesLoading = true;
+      this.clickup.error = '';
+      try {
+        const client = sb || await initSupabase();
+        sb = client;
+        const { data, error } = await client
+          .from('god_clickup_doc_pages')
+          .select('clickup_page_id,parent_page_id,name,content,orderindex')
+          .eq('clickup_doc_id', docId)
+          .order('orderindex', { nullsFirst: false });
+        if (error) throw error;
+        this.clickup.docPages = this._orderDocPages(data || []);
+      } catch (e) {
+        this.clickup.error = 'Falha ao carregar páginas: ' + e.message;
+        this.clickup.docPages = [];
+      } finally {
+        this.clickup.docPagesLoading = false;
+      }
+    },
+
+    closeClickupDoc() {
+      this.clickup.activeDoc = null;
+      this.clickup.docPages = [];
+    },
+
+    // Order pages as a parent/child tree; annotate _depth for indentation.
+    _orderDocPages(pages) {
+      const byParent = {};
+      const ordKey = (p) => {
+        const o = p.orderindex;
+        const n = (o === null || o === undefined || o === '') ? NaN : Number(o);
+        return Number.isNaN(n) ? Number.MAX_SAFE_INTEGER : n;
+      };
+      for (const p of pages) {
+        const key = p.parent_page_id || '__root__';
+        (byParent[key] = byParent[key] || []).push(p);
+      }
+      for (const k in byParent) {
+        byParent[k].sort((a, b) => {
+          const d = ordKey(a) - ordKey(b);
+          return d !== 0 ? d : String(a.name || '').localeCompare(String(b.name || ''));
+        });
+      }
+      const out = [];
+      const seen = new Set();
+      const walk = (key, depth) => {
+        for (const p of (byParent[key] || [])) {
+          if (seen.has(p.clickup_page_id)) continue;
+          seen.add(p.clickup_page_id);
+          out.push({ ...p, _depth: depth });
+          walk(p.clickup_page_id, depth + 1);
+        }
+      };
+      walk('__root__', 0);
+      // Defensive: append any pages unreachable from root.
+      for (const p of pages) {
+        if (!seen.has(p.clickup_page_id)) {
+          seen.add(p.clickup_page_id);
+          out.push({ ...p, _depth: 0 });
+        }
+      }
+      return out;
+    },
+
+    clickupDocDate(v) {
+      if (!v) return '';
+      try {
+        const d = new Date(/^\d+$/.test(String(v)) ? Number(v) : v);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleDateString('pt-BR');
+      } catch (e) { return ''; }
+    },
+
+    // Render markdown safely. marked@12 is loaded via CDN; we ALWAYS escape the
+    // source first, so even though marked emits HTML, our input is already
+    // neutralized (no raw user HTML survives). Anchors are post-hardened.
+    // If marked is unavailable, a no-lib regex renderer (also escape-first) runs.
+    renderDocMarkdown(src) {
+      if (!src) return '<p class="cum-doc-empty">(página vazia)</p>';
+      const esc = (s) => String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+      const escaped = esc(src);
+      const safeUrl = (u) => {
+        const t = String(u || '').trim();
+        if (/^(https?:|mailto:)/i.test(t)) return t;
+        if (/^[/#]/.test(t)) return t;
+        return '';
+      };
+      try {
+        if (window.marked && typeof window.marked.parse === 'function') {
+          let html = window.marked.parse(escaped, { breaks: true, gfm: true, headerIds: false, mangle: false });
+          // Harden anchors: drop unsafe hrefs, force safe target/rel.
+          html = html.replace(/<a\s+href="([^"]*)"/gi, (m, href) => {
+            const u = safeUrl(href);
+            return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer"` : '<a';
+          });
+          return html;
+        }
+      } catch (e) { /* fall through to regex renderer */ }
+      return this._fallbackMarkdown(escaped, esc, safeUrl);
+    },
+
+    // Minimal markdown subset over already-escaped text (no lib dependency).
+    _fallbackMarkdown(escaped, esc, safeUrl) {
+      const inline = (text) => {
+        let s = text;
+        s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
+        s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, url) => {
+          const u = safeUrl(url);
+          return u ? `<img src="${esc(u)}" alt="${alt}" loading="lazy">` : esc(alt);
+        });
+        s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, txt, url) => {
+          const u = safeUrl(url);
+          return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${txt}</a>` : txt;
+        });
+        s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+        s = s.replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>');
+        s = s.replace(/(^|[^_])_([^_\s][^_]*?)_/g, '$1<em>$2</em>');
+        return s;
+      };
+      const splitRow = (row) => row.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const lines = escaped.split(/\r?\n/);
+      const html = [];
+      let i = 0, para = [];
+      const flush = () => { if (para.length) { html.push(`<p>${inline(para.join(' '))}</p>`); para = []; } };
+      while (i < lines.length) {
+        const line = lines[i];
+        if (/^\s*```/.test(line)) {
+          flush();
+          const code = []; i++;
+          while (i < lines.length && !/^\s*```/.test(lines[i])) { code.push(lines[i]); i++; }
+          i++;
+          html.push(`<pre><code>${code.join('\n')}</code></pre>`);
+          continue;
+        }
+        if (/\|/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1]) && /-/.test(lines[i + 1])) {
+          flush();
+          const headers = splitRow(line); i += 2;
+          const rows = [];
+          while (i < lines.length && /\|/.test(lines[i]) && lines[i].trim() !== '') { rows.push(splitRow(lines[i])); i++; }
+          let t = '<table class="cum-doc-table"><thead><tr>';
+          for (const h of headers) t += `<th>${inline(h)}</th>`;
+          t += '</tr></thead><tbody>';
+          for (const r of rows) { t += '<tr>'; for (let c = 0; c < headers.length; c++) t += `<td>${inline(r[c] || '')}</td>`; t += '</tr>'; }
+          t += '</tbody></table>';
+          html.push(t);
+          continue;
+        }
+        const h = line.match(/^\s*(#{1,6})\s+(.*)$/);
+        if (h) { flush(); html.push(`<h${h[1].length}>${inline(h[2].trim())}</h${h[1].length}>`); i++; continue; }
+        if (/^\s*&gt;\s?/.test(line)) {
+          flush();
+          const q = [];
+          while (i < lines.length && /^\s*&gt;\s?/.test(lines[i])) { q.push(lines[i].replace(/^\s*&gt;\s?/, '')); i++; }
+          html.push(`<blockquote>${inline(q.join(' '))}</blockquote>`);
+          continue;
+        }
+        if (/^\s*[-*+]\s+/.test(line)) {
+          flush();
+          const items = [];
+          while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { items.push(inline(lines[i].replace(/^\s*[-*+]\s+/, ''))); i++; }
+          html.push('<ul>' + items.map(it => `<li>${it}</li>`).join('') + '</ul>');
+          continue;
+        }
+        if (/^\s*\d+\.\s+/.test(line)) {
+          flush();
+          const items = [];
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push(inline(lines[i].replace(/^\s*\d+\.\s+/, ''))); i++; }
+          html.push('<ol>' + items.map(it => `<li>${it}</li>`).join('') + '</ol>');
+          continue;
+        }
+        if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); html.push('<hr>'); i++; continue; }
+        if (line.trim() === '') { flush(); i++; continue; }
+        para.push(line.trim()); i++;
+      }
+      flush();
+      return html.join('\n') || '<p class="cum-doc-empty">(página vazia)</p>';
     },
 
     navigate(page) {
