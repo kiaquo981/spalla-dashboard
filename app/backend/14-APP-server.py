@@ -3223,6 +3223,81 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
             return
         self._send_json(rows[0])
 
+    # ===== CLICKUP MIRROR EXPLORER (frontend, JWT-gated read) =====
+    def _mirror_auth_ok(self):
+        """Any logged-in Spalla user (JWT or API key) may read the mirror."""
+        auth = check_auth_any(self.headers)
+        if not auth:
+            self._send_json({'error': 'Unauthorized'}, 401)
+            return False
+        return True
+
+    def _handle_clickup_mirror_tree(self):
+        """GET /api/clickup/mirror/tree — spaces→folders→lists from the mirror."""
+        if not self._mirror_auth_ok():
+            return
+        try:
+            from clickup_mirror_read import get_tree
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            inc = (qs.get('include_archived', ['false'])[0] or 'false').lower() == 'true'
+            self._send_json(get_tree(supa_fn=supabase_request, include_archived=inc))
+        except Exception as e:
+            self._send_json({'error': f'mirror tree failed: {e}'}, 500)
+
+    def _handle_clickup_mirror_tasks(self):
+        """GET /api/clickup/mirror/tasks?list_id=&page=&page_size=&include_archived="""
+        if not self._mirror_auth_ok():
+            return
+        try:
+            from clickup_mirror_read import get_tasks_for_list
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            list_id = qs.get('list_id', [None])[0]
+            if not list_id:
+                self._send_json({'error': 'list_id required'}, 400)
+                return
+            page = int((qs.get('page', ['0'])[0] or '0'))
+            page_size = min(200, int((qs.get('page_size', ['100'])[0] or '100')))
+            inc = (qs.get('include_archived', ['false'])[0] or 'false').lower() == 'true'
+            top = (qs.get('top_level_only', ['true'])[0] or 'true').lower() == 'true'
+            self._send_json(get_tasks_for_list(
+                list_id, supa_fn=supabase_request, page=page, page_size=page_size,
+                include_archived=inc, top_level_only=top))
+        except Exception as e:
+            self._send_json({'error': f'mirror tasks failed: {e}'}, 500)
+
+    def _handle_clickup_mirror_task_detail(self, task_id):
+        """GET /api/clickup/mirror/task/{id} — full task detail from the mirror."""
+        if not self._mirror_auth_ok():
+            return
+        try:
+            from clickup_mirror_read import get_task_detail
+            det = get_task_detail(task_id, supa_fn=supabase_request)
+            if det is None:
+                self._send_json({'error': f'task {task_id} not in mirror'}, 404)
+                return
+            self._send_json(det)
+        except Exception as e:
+            self._send_json({'error': f'mirror task detail failed: {e}'}, 500)
+
+    def _handle_clickup_mirror_views(self):
+        """GET /api/clickup/mirror/views?parent_type=space|folder|list&parent_id="""
+        if not self._mirror_auth_ok():
+            return
+        try:
+            from clickup_mirror_read import get_views
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            pt = qs.get('parent_type', [None])[0]
+            pid = qs.get('parent_id', [None])[0]
+            if not pt or not pid:
+                self._send_json({'error': 'parent_type and parent_id required'}, 400)
+                return
+            self._send_json(get_views(pt, pid, supa_fn=supabase_request))
+        except Exception as e:
+            self._send_json({'error': f'mirror views failed: {e}'}, 500)
+
     # ===== CLICKUP SYNC SUBTASKS =====
     def _handle_clickup_sync_subtasks(self):
         """POST /api/clickup/sync-subtasks — Fetch ClickUp subtasks, upsert into god_task_subtasks"""
