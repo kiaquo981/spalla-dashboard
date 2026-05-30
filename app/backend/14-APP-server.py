@@ -4317,6 +4317,15 @@ class ProxyHandler(http.server.SimpleHTTPRequestHandler):
         elif self.path == '/api/clickup/admin/webhook-health':
             # E1/E3 — webhook + reconcile + bootstrap health snapshot.
             self._handle_clickup_admin_webhook_health()
+        elif self.path == '/api/clickup/mirror/tree':
+            self._handle_clickup_mirror_tree()
+        elif self.path.startswith('/api/clickup/mirror/tasks'):
+            self._handle_clickup_mirror_tasks()
+        elif self.path.startswith('/api/clickup/mirror/views'):
+            self._handle_clickup_mirror_views()
+        elif re.match(r'^/api/clickup/mirror/task/([^?]+)', self.path):
+            _m = re.match(r'^/api/clickup/mirror/task/([^?]+)', self.path)
+            self._handle_clickup_mirror_task_detail(_m.group(1))
         # ===== Biblioteca =====
         elif self.path.startswith('/api/biblioteca'):
             self._handle_biblioteca_get()
