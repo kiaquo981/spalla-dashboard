@@ -26,9 +26,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'app', 'backend
 
 def _make_supa_fn():
     base = os.environ.get('SUPABASE_URL', '').rstrip('/')
-    key = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '')
+    # backend Spalla usa SUPABASE_SERVICE_KEY; aceita SERVICE_ROLE_KEY como fallback
+    key = (os.environ.get('SUPABASE_SERVICE_KEY')
+           or os.environ.get('SUPABASE_SERVICE_ROLE_KEY', ''))
     if not base or not key:
-        raise RuntimeError('SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY obrigatorias')
+        raise RuntimeError('SUPABASE_URL e SUPABASE_SERVICE_KEY obrigatorias')
 
     def _supa_fn(method, path, body=None, extra_prefer=None):
         url = f"{base}/rest/v1/{path}"
